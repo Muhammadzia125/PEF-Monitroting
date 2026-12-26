@@ -1,0 +1,6 @@
+{
+  "name": "EduTrack M&E — School Monitoring & Evaluation",
+  "description": "School basic data, GPS location registry, staff roster, and dated photo evidence tracker for monitoring and evaluation.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
