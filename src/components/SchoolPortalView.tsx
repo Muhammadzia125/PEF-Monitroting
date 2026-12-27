@@ -31,7 +31,6 @@ import {
   todayIso,
 } from '../utils/storage';
 import { BrandEmblems } from './BrandEmblems';
-import { PWAInstallButton } from './PWAInstallButton';
 import { SchoolEventsForm } from './SchoolEventsForm';
 import { SchoolInfrastructureForm } from './SchoolInfrastructureForm';
 import { StudentsView } from './StudentsView';
@@ -264,7 +263,6 @@ export function SchoolPortalView({
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <PWAInstallButton variant="header" className="hidden md:inline-flex" />
           {!isAdminPreview && onOpenSecurity && (
             <button
               type="button"

@@ -1,5 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ClipboardCheck, Eye, EyeOff, Lock, School as SchoolIcon, ShieldCheck } from 'lucide-react';
+import {
+  ClipboardCheck,
+  Eye,
+  EyeOff,
+  Lock,
+  School as SchoolIcon,
+  ShieldCheck,
+} from 'lucide-react';
 import type { AdminAccount, AuthSession, School } from '../types/mne';
 import {
   clearFailedLogin,
@@ -81,10 +88,12 @@ export function LoginScreen({
     setBusy(true);
     try {
       if (mode === 'admin') {
+        const lookup = username.trim().toLowerCase();
         const account = admins.find(
           (a) =>
             a.accountRole === 'admin' &&
-            a.username.toLowerCase() === username.trim().toLowerCase()
+            (a.username.toLowerCase() === lookup ||
+              (a.email || '').trim().toLowerCase() === lookup)
         );
         const valid = account ? await verifySecret(password, account.password) : false;
         if (!account || !valid) {
@@ -92,7 +101,7 @@ export function LoginScreen({
           setError(
             res.lockedUntil > 0
               ? 'Too many failed attempts. Admin sign-in locked for 60 seconds.'
-              : `Invalid admin username or password. (${res.remainingAttempts} attempts left)`
+              : `Invalid admin email/username or password. (${res.remainingAttempts} attempts left)`
           );
           return;
         }
@@ -105,10 +114,12 @@ export function LoginScreen({
           roleTitle: account.roleTitle,
         });
       } else if (mode === 'monitor') {
+        const lookup = username.trim().toLowerCase();
         const account = admins.find(
           (a) =>
             a.accountRole === 'monitor' &&
-            a.username.toLowerCase() === username.trim().toLowerCase()
+            (a.username.toLowerCase() === lookup ||
+              (a.email || '').trim().toLowerCase() === lookup)
         );
         const valid = account ? await verifySecret(password, account.password) : false;
         if (!account || !valid) {
@@ -116,7 +127,7 @@ export function LoginScreen({
           setError(
             res.lockedUntil > 0
               ? 'Too many failed attempts. Monitor sign-in locked for 60 seconds.'
-              : `Invalid monitor username or password. (${res.remainingAttempts} attempts left)`
+              : `Invalid monitor email/username or password. (${res.remainingAttempts} attempts left)`
           );
           return;
         }
@@ -160,9 +171,9 @@ export function LoginScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] flex flex-col lg:grid lg:grid-cols-12">
+    <div className="min-h-screen bg-white lg:bg-[#F6F7F9] flex flex-col lg:grid lg:grid-cols-12">
       {/* Left Institutional Panel (desktop) */}
-      <div className="hidden lg:flex lg:col-span-5 bg-[#0F2C27] text-white p-12 flex-col justify-between relative overflow-hidden">
+      <div className="hidden lg:flex lg:col-span-5 bg-[#0A3BA8] text-white p-12 flex-col justify-between relative overflow-hidden">
         <div>
           <div className="flex items-center gap-3">
             <BrandEmblems size="lg" variant="dark" />
@@ -172,7 +183,7 @@ export function LoginScreen({
               Punjab Education Foundation
             </div>
             <div className="mt-1 text-[22px] font-bold tracking-tight font-display">
-              DigimonPEF · Monitoring PEF
+              Monitoring PEF
             </div>
           </div>
           <h1 className="mt-8 text-[34px] font-semibold tracking-tight leading-[1.15] text-white">
@@ -200,22 +211,23 @@ export function LoginScreen({
       </div>
 
       {/* Right Sign-In Card */}
-      <div className="flex-1 lg:col-span-7 flex flex-col items-center justify-center p-4 sm:p-8">
-        <div className="w-full max-w-md space-y-5">
-          <div className="lg:hidden flex flex-col items-center text-center gap-2">
-            <BrandEmblems size="md" variant="light" />
-            <div>
-              <div className="text-[20px] font-bold tracking-tight text-[#0F172A] font-display leading-tight">
-                DigimonPEF · Monitoring PEF
+      <div className="flex-1 lg:col-span-7 flex flex-col items-center justify-center px-6 py-8 sm:p-8">
+        <div className="w-full max-w-md space-y-6">
+          {/* Clean Centered Mobile Emblem & Title */}
+          <div className="lg:hidden flex flex-col items-center text-center gap-2 pt-2 pb-1">
+            <BrandEmblems size="lg" variant="light" />
+            <div className="mt-1">
+              <div className="text-[28px] font-bold tracking-wide text-[#334155] font-display leading-tight">
+                Monitoring PEF
               </div>
-              <p className="mt-0.5 text-[12px] text-[#4E5B6B]">
-                Punjab Education Foundation (PEF)
+              <p className="mt-1 text-[14px] text-[#4E5B6B]">
+                Punjab Education Foundation
               </p>
             </div>
           </div>
 
-          <div className="bg-white border border-[#E2E6EC] rounded-lg p-6 sm:p-8 space-y-6">
-            <div>
+          <div className="bg-white lg:border lg:border-[#E2E6EC] rounded-xl lg:p-8 space-y-6">
+            <div className="hidden lg:block">
               <h2 className="text-[22px] font-semibold text-[#0F172A] tracking-tight">
                 Sign in to continue
               </h2>
@@ -279,8 +291,8 @@ export function LoginScreen({
 
               {mode === 'admin' && (
                 <div>
-                  <label className="block text-[13px] font-medium text-[#334155] mb-1">
-                    Admin Username
+                  <label className="block text-[14px] font-semibold text-[#0F172A] mb-1">
+                    Email or Username
                   </label>
                   <input
                     type="text"
@@ -288,16 +300,16 @@ export function LoginScreen({
                     autoComplete="off"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Enter admin username"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-[14px] border border-[#CBD3DE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F5C4E]/30 focus:border-[#0F5C4E]"
+                    placeholder="Enter Email or Username"
+                    className="w-full min-h-[44px] px-1 lg:px-3.5 py-2 text-[15px] bg-transparent border-0 border-b-2 border-[#0A3BA8]/40 lg:border lg:border-[#CBD3DE] rounded-none lg:rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0A3BA8]"
                   />
                 </div>
               )}
 
               {mode === 'monitor' && (
                 <div>
-                  <label className="block text-[13px] font-medium text-[#334155] mb-1">
-                    Monitor Username
+                  <label className="block text-[14px] font-semibold text-[#0F172A] mb-1">
+                    Email or Username
                   </label>
                   <input
                     type="text"
@@ -305,16 +317,16 @@ export function LoginScreen({
                     autoComplete="off"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Enter monitor username"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-[14px] border border-[#CBD3DE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F5C4E]/30 focus:border-[#0F5C4E]"
+                    placeholder="Enter Email or Username"
+                    className="w-full min-h-[44px] px-1 lg:px-3.5 py-2 text-[15px] bg-transparent border-0 border-b-2 border-[#0A3BA8]/40 lg:border lg:border-[#CBD3DE] rounded-none lg:rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0A3BA8]"
                   />
                 </div>
               )}
 
               {mode === 'school' && (
                 <div>
-                  <label className="block text-[13px] font-medium text-[#334155] mb-1">
-                    School Complete Code or EMIS Code
+                  <label className="block text-[14px] font-semibold text-[#0F172A] mb-1">
+                    School Code or EMIS Code
                   </label>
                   <input
                     type="text"
@@ -322,15 +334,15 @@ export function LoginScreen({
                     autoComplete="off"
                     value={emisCode}
                     onChange={(e) => setEmisCode(e.target.value)}
-                    placeholder="Enter complete code or EMIS code"
-                    className="w-full min-h-[44px] px-3.5 py-2 text-[14px] font-mono border border-[#CBD3DE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F5C4E]/30 focus:border-[#0F5C4E]"
+                    placeholder="Enter Complete or EMIS Code"
+                    className="w-full min-h-[44px] px-1 lg:px-3.5 py-2 text-[15px] font-mono bg-transparent border-0 border-b-2 border-[#0A3BA8]/40 lg:border lg:border-[#CBD3DE] rounded-none lg:rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0A3BA8]"
                   />
                 </div>
               )}
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[13px] font-medium text-[#334155]">
+                  <label className="block text-[14px] font-semibold text-[#0F172A]">
                     Password
                   </label>
                   <div className="flex items-center gap-3">
@@ -341,7 +353,7 @@ export function LoginScreen({
                         setModalMode('confirm');
                         setForgotOpen(true);
                       }}
-                      className="text-[12px] font-medium text-[#4E5B6B] hover:text-[#0F5C4E] hover:underline cursor-pointer"
+                      className="text-[12px] font-medium text-[#4E5B6B] hover:text-[#0A3BA8] hover:underline cursor-pointer"
                     >
                       Confirm via OTP
                     </button>
@@ -352,7 +364,7 @@ export function LoginScreen({
                         setModalMode('reset');
                         setForgotOpen(true);
                       }}
-                      className="text-[12px] font-medium text-[#0F5C4E] hover:underline cursor-pointer"
+                      className="text-[12px] font-medium text-[#0A3BA8] hover:underline cursor-pointer"
                     >
                       Forgot password?
                     </button>
@@ -365,40 +377,38 @@ export function LoginScreen({
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter password"
-                    className="w-full min-h-[44px] pl-3.5 pr-10 py-2 text-[14px] border border-[#CBD3DE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F5C4E]/30 focus:border-[#0F5C4E]"
+                    placeholder="Enter Password"
+                    className="w-full min-h-[44px] pl-1 lg:pl-3.5 pr-10 py-2 text-[15px] bg-transparent border-0 border-b-2 border-[#0A3BA8]/40 lg:border lg:border-[#CBD3DE] rounded-none lg:rounded-md text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0A3BA8]"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] p-1 cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] p-1 cursor-pointer"
                   >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                   </button>
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={busy || lockoutSec > 0}
-                className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#0F5C4E] text-white text-[14px] font-medium hover:bg-[#0B473C] disabled:opacity-60 transition-colors cursor-pointer disabled:cursor-not-allowed"
-              >
-                <Lock className="w-4 h-4" />
-                {lockoutSec > 0
-                  ? `Locked (${lockoutSec}s)`
-                  : busy
-                  ? 'Verifying...'
-                  : mode === 'admin'
-                  ? 'Sign In to Admin Portal'
-                  : mode === 'monitor'
-                  ? 'Sign In to Monitor Portal'
-                  : 'Sign In to School Portal'}
-              </button>
+              <div className="pt-3 flex justify-center">
+                <button
+                  type="submit"
+                  disabled={busy || lockoutSec > 0}
+                  className="w-full sm:w-auto sm:min-w-[240px] min-h-[48px] inline-flex items-center justify-center gap-2 px-8 py-3 rounded-xl bg-[#0A3BA8] text-white text-[15px] font-bold tracking-wider uppercase hover:bg-[#082E82] disabled:opacity-60 transition-colors cursor-pointer disabled:cursor-not-allowed shadow-sm"
+                >
+                  <Lock className="w-4 h-4" />
+                  {lockoutSec > 0
+                    ? `Locked (${lockoutSec}s)`
+                    : busy
+                    ? 'Verifying...'
+                    : 'Login'}
+                </button>
+              </div>
             </form>
           </div>
 
-          {/* DigimonPEF Mobile App Install Card */}
+          {/* Simple One-Tap Mobile App Install Card */}
           <PWAInstallButton variant="card" />
 
           {/* Keep all Admin, Monitor, and School names, usernames, and codes private before login */}

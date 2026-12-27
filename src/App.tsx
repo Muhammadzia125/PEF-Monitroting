@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
   Camera,
   CheckSquare,
@@ -27,12 +28,14 @@ import {
   ChangePasswordModal,
   type SecurityUpdatePayload,
 } from './components/ChangePasswordModal';
+import { CorrectionRequestsView } from './components/CorrectionRequestsView';
 import { DigimonAppView } from './components/DigimonAppView';
 import { DistrictsView } from './components/DistrictsView';
 import { EvaluationReportsView } from './components/EvaluationReportsView';
 import { IndicatorsView } from './components/IndicatorsView';
 import { LocationsView } from './components/LocationsView';
 import { LoginScreen } from './components/LoginScreen';
+import { MapVerifyModal } from './components/MapVerifyModal';
 import { MonitorVisitsView } from './components/MonitorVisitsView';
 import { OverviewView } from './components/OverviewView';
 import { PhotoLightbox } from './components/PhotoLightbox';
@@ -79,6 +82,7 @@ import {
   loadStudents,
   loadVisits,
   migratePlaintextPasswords,
+  resetSchoolsCache,
   saveAdmins,
   saveAssignments,
   saveClusters,
@@ -92,6 +96,15 @@ import {
   saveVisits,
   todayIso,
 } from './utils/storage';
+import { loadLastMapSync, type LastMapSyncInfo } from './utils/mapsSyncApi';
+import {
+  pushAssignmentDelete,
+  pushAssignmentUpsert,
+  pushCorrectionDecision,
+  pushSchoolIndicators,
+  pushVisitCreated,
+  subscribeRealtime,
+} from './utils/realtime';
 
 const ALL_NAV_ITEMS: {
   id: AppView;
@@ -100,7 +113,7 @@ const ALL_NAV_ITEMS: {
   icon: typeof LayoutDashboard;
   adminOnly?: boolean;
 }[] = [
-  { id: 'digimon', label: 'DigimonPEF App', shortLabel: 'Digimon', icon: Smartphone },
+  { id: 'digimon', label: 'Monitoring PEF', shortLabel: 'App', icon: Smartphone },
   { id: 'overview', label: 'Overview', shortLabel: 'Home', icon: LayoutDashboard },
   { id: 'schools', label: 'Schools', shortLabel: 'Schools', icon: SchoolIcon },
   { id: 'indicators', label: 'PEF Indicators', shortLabel: 'Indicators', icon: CheckSquare },
@@ -109,13 +122,14 @@ const ALL_NAV_ITEMS: {
   { id: 'students', label: 'Students Data', shortLabel: 'Students', icon: GraduationCap },
   { id: 'staff', label: 'Staff CNIC Roster', shortLabel: 'Staff', icon: Users },
   { id: 'reports', label: 'Evaluation Reports', shortLabel: 'Reports', icon: FileBarChart2, adminOnly: true },
+  { id: 'corrections', label: 'Correction Requests', shortLabel: 'Corrections', icon: AlertTriangle, adminOnly: true },
   { id: 'districts', label: 'Provinces & Districts', shortLabel: 'Regions', icon: Building2, adminOnly: true },
   { id: 'locations', label: 'Locations', shortLabel: 'Map', icon: MapPin },
   { id: 'accounts', label: 'Logins & Accounts', shortLabel: 'Logins', icon: UserCog, adminOnly: true },
 ];
 
 const ADMIN_MOBILE_TABS: AppView[] = ['digimon', 'overview', 'schools', 'reports', 'accounts'];
-const MONITOR_MOBILE_TABS: AppView[] = ['digimon', 'schools', 'indicators', 'visits', 'photos'];
+const MONITOR_MOBILE_TABS: AppView[] = ['digimon', 'indicators'];
 
 export default function App() {
   const [admins, setAdmins] = useState<AdminAccount[]>(() => loadAdmins());
@@ -154,7 +168,11 @@ export default function App() {
   const [previewMonitor, setPreviewMonitor] = useState<AdminAccount | null>(null);
   const [quickCreateLogin, setQuickCreateLogin] = useState<'monitor' | 'school' | null>(null);
 
-  const [view, setView] = useState<AppView>('overview');
+  const [view, setView] = useState<AppView>(() => {
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 1024;
+    if (session?.role === 'monitor' || isMobile) return 'digimon';
+    return 'overview';
+  });
   const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -177,6 +195,8 @@ export default function App() {
 
   const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [mapVerifyOpen, setMapVerifyOpen] = useState(false);
+  const [lastMapSync, setLastMapSync] = useState<LastMapSyncInfo | null>(() => loadLastMapSync());
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [loginNotice, setLoginNotice] = useState('');
 
@@ -247,36 +267,143 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Automatically lock active sessions after 15 minutes of inactivity
+  // Login session stays active persistently until the user explicitly logs out.
+
+  const pendingCorrectionCount = useMemo(
+    () => assignments.filter((a) => a.correctionRequested).length,
+    [assignments]
+  );
+
+  // Refs for stable real-time event callbacks without tearing down the stream
+  const schoolMapRef = useRef<Map<string, School>>(new Map());
+  const sessionRef = useRef<AuthSession | null>(session);
+  const activeMonitorIdRef = useRef<string | undefined>(undefined);
+  const isAdminCapRef = useRef<boolean>(false);
+
+  // Live SSE + BroadcastChannel real-time synchronization across devices & tabs
   useEffect(() => {
-    if (!session) return;
-    const INACTIVITY_MS = 15 * 60 * 1000;
-    let timer: ReturnType<typeof setTimeout>;
-    const resetTimer = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        setSession(null);
-        setSelectedSchoolId(null);
-        setPreviewSchoolId(null);
-        setPreviewMonitor(null);
-        setLightboxPhotoId(null);
-        setPhotoModalOpen(false);
-        setStaffModalOpen(false);
-        setSchoolModalOpen(false);
-        setBackupModalOpen(false);
-        setSecurityModalOpen(false);
-        setMobileMenuOpen(false);
-        setLoginNotice('Session locked after 15 minutes of inactivity. Please sign in again.');
-      }, INACTIVITY_MS);
-    };
-    const events: (keyof WindowEventMap)[] = ['mousedown', 'keydown', 'touchstart', 'scroll'];
-    events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true }));
-    resetTimer();
-    return () => {
-      clearTimeout(timer);
-      events.forEach((evt) => window.removeEventListener(evt, resetTimer));
-    };
-  }, [session]);
+    const unsubscribe = subscribeRealtime({
+      onSnapshot: (snap) => {
+        if (snap.assignments.length > 0 || snap.deletedAssignmentIds.length > 0) {
+          const deletedSet = new Set(snap.deletedAssignmentIds);
+          setAssignments((prev) => {
+            const byId = new Map<string, InspectionAssignment>();
+            for (const a of prev) {
+              if (!deletedSet.has(a.id)) byId.set(a.id, a);
+            }
+            let changed = prev.length !== byId.size;
+            for (const incoming of snap.assignments) {
+              if (deletedSet.has(incoming.id)) continue;
+              const existing = byId.get(incoming.id);
+              if (!existing || (incoming.updatedAt || '') >= (existing.updatedAt || '')) {
+                if (existing !== incoming && JSON.stringify(existing) !== JSON.stringify(incoming)) {
+                  changed = true;
+                }
+                byId.set(incoming.id, incoming);
+              }
+            }
+            return changed ? Array.from(byId.values()) : prev;
+          });
+        }
+
+        if (snap.visits.length > 0) {
+          setVisits((prev) => {
+            const existingIds = new Set(prev.map((v) => v.id));
+            const newVisits = snap.visits.filter((v) => v.id && !existingIds.has(v.id));
+            if (newVisits.length === 0) return prev;
+            return [...newVisits, ...prev];
+          });
+        }
+
+        if (snap.schoolIndicators.length > 0) {
+          const patchMap = new Map(snap.schoolIndicators.map((p) => [p.schoolId, p]));
+          setSchools((prev) => {
+            let changed = false;
+            const next = prev.map((s) => {
+              const patch = patchMap.get(s.id);
+              if (!patch) return s;
+              if ((patch.updatedAt || '') <= (s.updatedAt || '')) return s;
+              changed = true;
+              return { ...s, indicators: patch.indicators, updatedAt: patch.updatedAt };
+            });
+            return changed ? next : prev;
+          });
+        }
+      },
+      onAssignmentsUpsert: (incomingList, eventType, isLocalOrigin) => {
+        setAssignments((prev) => {
+          const byId = new Map(prev.map((a) => [a.id, a]));
+          let addedForMonitor: InspectionAssignment | null = null;
+          for (const item of incomingList) {
+            const existing = byId.get(item.id);
+            if (!existing && !isLocalOrigin && item.monitorId === activeMonitorIdRef.current) {
+              addedForMonitor = item;
+            }
+            if (!existing || (item.updatedAt || '') >= (existing.updatedAt || '')) {
+              byId.set(item.id, item);
+            }
+          }
+          if (addedForMonitor && !isAdminCapRef.current && sessionRef.current?.role === 'monitor') {
+            const schName = schoolMapRef.current.get(addedForMonitor.schoolId)?.name || 'a school';
+            setToast(`New inspection assigned: ${schName}`);
+          }
+          return Array.from(byId.values());
+        });
+
+        if (!isLocalOrigin && eventType === 'correction:requested' && isAdminCapRef.current) {
+          const req = incomingList[0];
+          const schName = schoolMapRef.current.get(req.schoolId)?.name || 'School';
+          setToast(
+            `New correction request for ${schName} by ${req.correctionRequestedBy || req.monitorName}`
+          );
+        }
+      },
+      onAssignmentDelete: (id) => {
+        setAssignments((prev) => prev.filter((a) => a.id !== id));
+      },
+      onCorrectionDecided: (updated, decision, decidedBy, note, isLocalOrigin) => {
+        setAssignments((prev) => {
+          const exists = prev.some((a) => a.id === updated.id);
+          if (!exists) return [updated, ...prev];
+          return prev.map((a) => (a.id === updated.id ? updated : a));
+        });
+        if (!isLocalOrigin) {
+          const isForThisMonitor =
+            sessionRef.current?.role === 'monitor' &&
+            updated.monitorId === activeMonitorIdRef.current;
+          if (isForThisMonitor || isAdminCapRef.current) {
+            const schName = schoolMapRef.current.get(updated.schoolId)?.name || 'School';
+            setToast(
+              decision === 'Accepted'
+                ? `Correction accepted for ${schName} by ${decidedBy} — reopened for editing`
+                : `Correction rejected for ${schName}${note ? `: ${note}` : ''}`
+            );
+          }
+        }
+      },
+      onVisitCreated: (visit, isLocalOrigin) => {
+        setVisits((prev) => (prev.some((v) => v.id === visit.id) ? prev : [visit, ...prev]));
+        if (!isLocalOrigin && isAdminCapRef.current) {
+          const schName = schoolMapRef.current.get(visit.schoolId)?.name || 'School';
+          setToast(`Live update: New visit submitted for ${schName}`);
+        }
+      },
+      onSchoolIndicators: (patch, isLocalOrigin) => {
+        setSchools((prev) =>
+          prev.map((s) =>
+            s.id === patch.schoolId && (patch.updatedAt || '') >= (s.updatedAt || '')
+              ? { ...s, indicators: patch.indicators, updatedAt: patch.updatedAt }
+              : s
+          )
+        );
+        if (!isLocalOrigin && isAdminCapRef.current) {
+          const schName = schoolMapRef.current.get(patch.schoolId)?.name || 'School';
+          setToast(`Live update: Indicators updated for ${schName}`);
+        }
+      },
+    });
+    return unsubscribe;
+  }, []);
 
   const showToast = (msg: string) => setToast(msg);
 
@@ -319,8 +446,43 @@ export default function App() {
       ? session.roleTitle
       : 'School Principal';
 
+  const activeMonitorId =
+    session?.role === 'monitor' ? session.monitorId : previewMonitor?.id;
+
+  useEffect(() => {
+    schoolMapRef.current = schoolMap;
+    sessionRef.current = session;
+    activeMonitorIdRef.current = activeMonitorId;
+    isAdminCapRef.current = isAdminCapabilities;
+  }, [schoolMap, session, activeMonitorId, isAdminCapabilities]);
+
+  const monitorAssignedSchoolIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!activeMonitorId) return ids;
+    for (const a of assignments) {
+      if (a.monitorId === activeMonitorId) ids.add(a.schoolId);
+    }
+    for (const c of clusters) {
+      if (c.assignedMonitorId === activeMonitorId) {
+        for (const sid of c.schoolIds) ids.add(sid);
+      }
+    }
+    return ids;
+  }, [activeMonitorId, assignments, clusters]);
+
+  const indicatorSchools = useMemo(
+    () =>
+      isAdminCapabilities
+        ? schools
+        : schools.filter((s) => monitorAssignedSchoolIds.has(s.id)),
+    [isAdminCapabilities, schools, monitorAssignedSchoolIds]
+  );
+
   const navItems = useMemo(
-    () => ALL_NAV_ITEMS.filter((item) => isAdminCapabilities || !item.adminOnly),
+    () =>
+      isAdminCapabilities
+        ? ALL_NAV_ITEMS
+        : ALL_NAV_ITEMS.filter((item) => item.id === 'digimon' || item.id === 'indicators'),
     [isAdminCapabilities]
   );
 
@@ -340,14 +502,15 @@ export default function App() {
   const lightboxPhoto = lightboxIndex >= 0 ? visiblePhotos[lightboxIndex] : null;
 
   const totalIndicatorChecks = useMemo(
-    () => schools.reduce((sum, s) => sum + s.indicators.length, 0),
-    [schools]
+    () => indicatorSchools.reduce((sum, s) => sum + s.indicators.length, 0),
+    [indicatorSchools]
   );
 
   const handleLogin = (nextSession: AuthSession) => {
     setLoginNotice('');
     setSession(nextSession);
-    setView(nextSession.role === 'monitor' ? 'digimon' : 'overview');
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 1024;
+    setView(nextSession.role === 'monitor' || isMobile ? 'digimon' : 'overview');
     setSelectedSchoolId(null);
     setPreviewSchoolId(null);
     setPreviewMonitor(null);
@@ -518,12 +681,13 @@ export default function App() {
   };
 
   const navigate = (nextView: AppView) => {
-    // Strictly block Monitor portal from accessing Admin-only reports, regions, or accounts
+    // Monitor portal only exposes assigned data (digimon) and Monitoring Indicators
     if (
       !isAdminCapabilities &&
-      (nextView === 'accounts' || nextView === 'districts' || nextView === 'reports')
+      nextView !== 'digimon' &&
+      nextView !== 'indicators'
     ) {
-      setView('overview');
+      setView('digimon');
     } else {
       setView(nextView);
     }
@@ -533,6 +697,10 @@ export default function App() {
   };
 
   const openSchoolDossier = (schoolId: string) => {
+    // Monitor and School logins never open backend school database views
+    if (!isAdminCapabilities) {
+      return;
+    }
     setSelectedSchoolId(schoolId);
     setView('schools');
     setMobileMenuOpen(false);
@@ -706,6 +874,11 @@ export default function App() {
 
   const handleUpdateSchoolDirect = (updated: School) => {
     setSchools((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    void pushSchoolIndicators(
+      updated.id,
+      updated.indicators,
+      updated.updatedAt || new Date().toISOString()
+    );
   };
 
   const handleDeleteSchool = (schoolId: string) => {
@@ -885,6 +1058,7 @@ export default function App() {
   const handleAddAssignments = (items: InspectionAssignment[]) => {
     if (items.length === 0) return;
     setAssignments((prev) => [...items, ...prev]);
+    void pushAssignmentUpsert(items);
     showToast(
       `Assigned ${items.length} inspection${items.length === 1 ? '' : 's'} to ${items[0].monitorName}`
     );
@@ -892,11 +1066,39 @@ export default function App() {
 
   const handleUpdateAssignment = (item: InspectionAssignment) => {
     setAssignments((prev) => prev.map((a) => (a.id === item.id ? item : a)));
+    void pushAssignmentUpsert(item);
   };
 
   const handleDeleteAssignment = (assignmentId: string) => {
     setAssignments((prev) => prev.filter((a) => a.id !== assignmentId));
+    void pushAssignmentDelete(assignmentId);
     showToast('Deleted scheduled inspection');
+  };
+
+  const handleDecideCorrection = async (
+    assignment: InspectionAssignment,
+    decision: 'Accepted' | 'Rejected',
+    note: string
+  ) => {
+    if (!isAdminCapabilities) return;
+    const decidedBy =
+      session?.role === 'admin' ? session.adminName || session.username : 'Administrator';
+    const updated = await pushCorrectionDecision({
+      assignmentId: assignment.id,
+      decision,
+      note,
+      decidedBy,
+      fallbackAssignment: assignment,
+    });
+    if (updated) {
+      setAssignments((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    }
+    const schName = schoolMap.get(assignment.schoolId)?.name || 'School';
+    showToast(
+      decision === 'Accepted'
+        ? `Accepted correction for ${schName} — reopened for monitor`
+        : `Rejected correction request for ${schName}`
+    );
   };
 
   const handleSubmitDigimonInspection = (
@@ -919,7 +1121,9 @@ export default function App() {
           : s
       )
     );
-    showToast(`Submitted ${assignment.visitType} and synced to Monitor Visits`);
+    void pushAssignmentUpsert(assignment);
+    void pushVisitCreated(visit);
+    showToast(`Submitted ${assignment.visitType} and synced in real time`);
   };
 
   // Monitor / Admin account CRUD (Admin Portal only)
@@ -1008,6 +1212,23 @@ export default function App() {
       setAdmins(res.admins);
       setSchools(res.schools);
     });
+  };
+
+  const handleResyncSchools = () => {
+    resetSchoolsCache();
+    const freshSchools = loadSchools();
+    setSchools(freshSchools);
+    setSelectedSchoolId(null);
+    setPreviewSchoolId(null);
+    showToast(`Monitoring PEF reset & synced ${freshSchools.length} schools (including Rahim Yar Khan map data).`);
+  };
+
+  const handleApplyMapSync = (nextSchools: School[], syncInfo: LastMapSyncInfo) => {
+    setSchools(nextSchools);
+    setLastMapSync(syncInfo);
+    showToast(
+      `Verified ${syncInfo.totalFetched} map schools: ${syncInfo.added} added, ${syncInfo.updated} updated, ${syncInfo.verified} matched.`
+    );
   };
 
   const openAddPhotoModal = (schoolId?: string, category?: PhotoCategory) => {
@@ -1238,7 +1459,7 @@ export default function App() {
             onClick={() => navigate('overview')}
             className="text-left text-[15px] font-bold tracking-tight text-[#0F172A] font-display whitespace-nowrap cursor-pointer leading-tight"
           >
-            DigimonPEF
+            Monitoring PEF
           </button>
           <span className="text-[10px] font-semibold text-[#0F5C4E] tracking-wide uppercase">
             {portalTitle}
@@ -1282,6 +1503,11 @@ export default function App() {
               {item.id === 'indicators' && (
                 <span className="ml-auto text-[12px] font-mono tabular-nums opacity-70">
                   {totalIndicatorChecks}
+                </span>
+              )}
+              {item.id === 'corrections' && pendingCorrectionCount > 0 && (
+                <span className="ml-auto px-2 py-0.5 rounded-full bg-[#D97706] text-white text-[11px] font-bold font-mono tabular-nums">
+                  {pendingCorrectionCount}
                 </span>
               )}
               {item.id === 'visits' && (
@@ -1426,7 +1652,11 @@ export default function App() {
         )}
 
         {/* Top Bar */}
-        <header className="no-print sticky top-0 z-20 h-14 lg:h-16 bg-white border-b border-[#E2E6EC] px-4 sm:px-8 flex items-center justify-between gap-4">
+        <header
+          className={`no-print sticky top-0 z-20 h-14 lg:h-16 bg-white border-b border-[#E2E6EC] px-4 sm:px-8 items-center justify-between gap-4 ${
+            view === 'digimon' ? 'hidden lg:flex' : 'flex'
+          }`}
+        >
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -1469,7 +1699,13 @@ export default function App() {
         </header>
 
         {/* Active View */}
-        <main className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-8 py-5 sm:py-8 pb-20 lg:pb-8">
+        <main
+          className={
+            view === 'digimon'
+              ? 'flex-1 w-full max-w-[1360px] mx-auto px-0 lg:px-8 pt-0 lg:pt-8 pb-20 lg:pb-8'
+              : 'flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-8 py-5 sm:py-8 pb-20 lg:pb-8'
+          }
+        >
           {!previewMonitor && !previewSchoolId && activeStaffAccount?.mustChangePassword && (
             <div className="no-print mb-5 rounded-lg border border-[#F2C94C] bg-[#FFFBEB] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-start gap-2.5 min-w-0">
@@ -1505,6 +1741,8 @@ export default function App() {
               }
               currentUserName={activeUserName}
               currentUsername={activeUserUsername}
+              roleBadge={isAdminCapabilities ? 'Admin' : 'MEO'}
+              onSignOut={handleLogout}
               onSaveCluster={handleSaveCluster}
               onDeleteCluster={handleDeleteCluster}
               onAddAssignments={handleAddAssignments}
@@ -1512,6 +1750,20 @@ export default function App() {
               onDeleteAssignment={handleDeleteAssignment}
               onSubmitInspection={handleSubmitDigimonInspection}
               onOpenSchool={openSchoolDossier}
+              onNavigate={navigate}
+              onOpenBackup={isAdminCapabilities ? () => setBackupModalOpen(true) : undefined}
+              onResyncSchools={isAdminCapabilities ? handleResyncSchools : undefined}
+              onOpenMapVerify={isAdminCapabilities ? () => setMapVerifyOpen(true) : undefined}
+              lastMapSync={lastMapSync}
+              studentsCount={students.length}
+              staffCount={staff.length}
+              visitsCount={visits.length}
+              photosCount={photos.length}
+              photos={photos}
+              staff={staff}
+              students={students}
+              visits={visits}
+              totalIndicatorChecks={totalIndicatorChecks}
               onNotify={showToast}
             />
           )}
@@ -1524,6 +1776,7 @@ export default function App() {
               visits={visits}
               isAdmin={isAdminCapabilities}
               monitorCount={admins.filter((a) => a.accountRole === 'monitor').length}
+              pendingCorrectionCount={pendingCorrectionCount}
               onNavigate={navigate}
               onOpenSchool={openSchoolDossier}
               onOpenPhoto={(id) => setLightboxPhotoId(id)}
@@ -1542,7 +1795,7 @@ export default function App() {
 
           {view === 'indicators' && (
             <IndicatorsView
-              schools={schools}
+              schools={indicatorSchools}
               indicatorTemplates={indicatorTemplates}
               reviewerName={activeUserName}
               isAdmin={isAdminCapabilities}
@@ -1703,6 +1956,18 @@ export default function App() {
             />
           )}
 
+          {view === 'corrections' && isAdminCapabilities && (
+            <CorrectionRequestsView
+              assignments={assignments}
+              schools={schools}
+              currentAdminName={
+                session?.role === 'admin' ? session.adminName || session.username : 'Administrator'
+              }
+              onDecideCorrection={handleDecideCorrection}
+              onOpenSchool={openSchoolDossier}
+            />
+          )}
+
           {view === 'accounts' && isAdminCapabilities && session.role === 'admin' && (
             <AccountsView
               admins={admins}
@@ -1725,7 +1990,7 @@ export default function App() {
               onPreviewSchoolPortal={(schoolId) => setPreviewSchoolId(schoolId)}
               onPreviewMonitorPortal={(monitor) => {
                 setPreviewMonitor(monitor);
-                setView('overview');
+                setView('digimon');
               }}
               onOpenMySecurity={() => setSecurityModalOpen(true)}
               onNotify={showToast}
@@ -1736,7 +2001,9 @@ export default function App() {
         {/* Mobile Bottom Tab Bar (56px height) */}
         <nav
           aria-label="Mobile navigation"
-          className="no-print lg:hidden fixed bottom-0 inset-x-0 z-20 h-14 bg-white border-t border-[#E2E6EC] grid grid-cols-5"
+          className={`no-print lg:hidden fixed bottom-0 inset-x-0 z-20 h-14 bg-white border-t border-[#E2E6EC] grid ${
+            mobileTabs.length === 2 ? 'grid-cols-2' : 'grid-cols-5'
+          }`}
         >
           {mobileTabs.map((tabId) => {
             const item = navItems.find((n) => n.id === tabId) || ALL_NAV_ITEMS.find((n) => n.id === tabId)!;
@@ -1866,6 +2133,17 @@ export default function App() {
           onClose={() => setSecurityModalOpen(false)}
           onSave={handleSaveMySecurity}
           onNotify={showToast}
+        />
+      )}
+
+      {isAdminCapabilities && mapVerifyOpen && (
+        <MapVerifyModal
+          open={mapVerifyOpen}
+          schools={schools}
+          indicatorTemplates={indicatorTemplates}
+          lastSync={lastMapSync}
+          onApplySchools={handleApplyMapSync}
+          onClose={() => setMapVerifyOpen(false)}
         />
       )}
 

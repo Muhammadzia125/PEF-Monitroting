@@ -111,10 +111,10 @@ export function PWAInstallButton({
         <Smartphone className="w-4 h-4 shrink-0" />
         <span>
           {variant === 'header'
-            ? 'DigimonPEF App'
+            ? 'Install App'
             : variant === 'sidebar'
-            ? 'Install DigimonPEF App'
-            : 'Install DigimonPEF Mobile App'}
+            ? 'Install Mobile App'
+            : 'Install Monitoring PEF App'}
         </span>
       </button>
 
@@ -129,12 +129,12 @@ export function PWAInstallButton({
               <div className="flex items-center gap-2.5 min-w-0">
                 <img
                   src="/pwa-192x192.png"
-                  alt="DigimonPEF app icon"
+                  alt="Monitoring PEF app icon"
                   className="w-9 h-9 rounded-lg shrink-0"
                 />
                 <div className="min-w-0">
-                  <h3 className="text-[15px] font-semibold text-[#0F172A]">Install DigimonPEF</h3>
-                  <p className="text-[11px] text-[#64748B]">Mobile Monitoring App</p>
+                  <h3 className="text-[15px] font-semibold text-[#0F172A]">Install Monitoring PEF</h3>
+                  <p className="text-[11px] text-[#64748B]">One-Tap Mobile App</p>
                 </div>
               </div>
               <button
@@ -148,8 +148,7 @@ export function PWAInstallButton({
             </div>
             <div className="p-5 space-y-3 text-[13px] text-[#334155] leading-relaxed">
               <p>
-                Install <strong>DigimonPEF</strong> on your phone or tablet for full-screen mobile
-                access and offline field monitoring support.
+                Install <strong>Monitoring PEF</strong> on your phone or tablet for instant full-screen access, live website sync, and offline field monitoring.
               </p>
               {isIOS ? (
                 <ol className="list-decimal pl-5 space-y-1.5 text-[13px]">
@@ -163,7 +162,7 @@ export function PWAInstallButton({
                     Scroll down and tap <strong>Add to Home Screen</strong>.
                   </li>
                   <li>
-                    Confirm the name <strong>DigimonPEF</strong> and tap <strong>Add</strong>.
+                    Confirm <strong>Monitoring PEF</strong> and tap <strong>Add</strong>.
                   </li>
                 </ol>
               ) : (
@@ -177,7 +176,7 @@ export function PWAInstallButton({
                     or <strong>Add to Home screen</strong>.
                   </li>
                   <li>
-                    Launch <strong>DigimonPEF</strong> directly from your home screen—even on low or offline connections.
+                    Launch <strong>Monitoring PEF</strong> directly from your home screen—connected smoothly to your live website data.
                   </li>
                 </ol>
               )}
@@ -208,7 +207,7 @@ export function OfflineIndicator() {
       className="no-print fixed bottom-16 lg:bottom-5 left-4 z-50 inline-flex items-center gap-2 rounded-md bg-[#B45309] px-3 py-1.5 text-[12px] font-medium text-white shadow-lg"
     >
       <WifiOff className="w-3.5 h-3.5 shrink-0" />
-      Offline Mode — Cached DigimonPEF data active
+      Offline Mode — Cached Monitoring PEF data active
     </div>
   );
 }

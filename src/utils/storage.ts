@@ -13,6 +13,8 @@ import {
   SEED_VISITS,
 } from '../data/seedData';
 import { createDefaultInfrastructure, createVisitChecklist, VISIT_TYPES } from '../data/pefPolicies';
+import { buildRykMapSchools } from '../data/rykSchoolsData';
+import { buildPunjabMapSchools } from '../data/punjabMapSchoolsData';
 import { hashSecret, isHashedSecret } from './security';
 import type {
   AdminAccount,
@@ -36,6 +38,7 @@ const STORAGE_KEYS = {
   session: 'pef_mne_session_v2',
   districts: 'pef_mne_districts_v2',
   schools: 'pef_mne_schools_v2',
+  schoolsOverlay: 'pef_mne_schools_overlay_v1',
   students: 'pef_mne_students_v2',
   staff: 'pef_mne_staff_v2',
   photos: 'pef_mne_photos_v2',
@@ -211,16 +214,30 @@ export function saveAdmins(admins: AdminAccount[]): void {
 
 export function loadSession(): AuthSession | null {
   try {
-    localStorage.removeItem(STORAGE_KEYS.session);
+    const raw = localStorage.getItem(STORAGE_KEYS.session);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSession | null;
+    if (!parsed || typeof parsed !== 'object' || !('role' in parsed)) return null;
+    if (
+      parsed.role === 'admin' ||
+      parsed.role === 'monitor' ||
+      parsed.role === 'school'
+    ) {
+      return parsed;
+    }
+    return null;
   } catch {
-    // Ignore storage restriction
+    return null;
   }
-  return null;
 }
 
-export function saveSession(_session: AuthSession | null): void {
+export function saveSession(session: AuthSession | null): void {
   try {
-    localStorage.removeItem(STORAGE_KEYS.session);
+    if (!session) {
+      localStorage.removeItem(STORAGE_KEYS.session);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.session, JSON.stringify(session));
+    }
   } catch {
     // Ignore storage restriction
   }
@@ -295,20 +312,133 @@ function normalizeSchool(s: Partial<School>): School {
   };
 }
 
-export function loadSchools(): School[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.schools);
-    if (!raw) return SEED_SCHOOLS;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return SEED_SCHOOLS;
-    return parsed.map(normalizeSchool);
-  } catch {
-    return SEED_SCHOOLS;
+interface SchoolsOverlay {
+  upserted: School[];
+  deletedIds: string[];
+}
+
+let cachedBaseSchools: School[] | null = null;
+let cachedBaseMap: Map<string, School> | null = null;
+
+function ensureBaseSchools(): { list: School[]; map: Map<string, School> } {
+  if (cachedBaseSchools && cachedBaseMap) {
+    return { list: cachedBaseSchools, map: cachedBaseMap };
   }
+  const templates = loadIndicatorTemplates();
+  const rykSchools = buildRykMapSchools(templates);
+  const punjabSchools = buildPunjabMapSchools(templates, '2026-12-20');
+  const seenIds = new Set<string>();
+  const seenCodes = new Set<string>();
+  const list: School[] = [];
+  const map = new Map<string, School>();
+  for (const s of [...SEED_SCHOOLS, ...rykSchools, ...punjabSchools]) {
+    if (seenIds.has(s.id)) continue;
+    const codeKey = (s.emisCode || '').trim().toUpperCase();
+    if (codeKey && seenCodes.has(codeKey)) continue;
+    seenIds.add(s.id);
+    if (codeKey) seenCodes.add(codeKey);
+    list.push(s);
+    map.set(s.id, s);
+  }
+  cachedBaseSchools = list;
+  cachedBaseMap = map;
+  return { list, map };
+}
+
+export function loadSchools(): School[] {
+  const { list: baseList, map: baseMap } = ensureBaseSchools();
+  let overlay: SchoolsOverlay = { upserted: [], deletedIds: [] };
+
+  try {
+    const rawOverlay = localStorage.getItem(STORAGE_KEYS.schoolsOverlay);
+    if (rawOverlay) {
+      const parsed = JSON.parse(rawOverlay) as Partial<SchoolsOverlay>;
+      overlay = {
+        upserted: Array.isArray(parsed.upserted) ? parsed.upserted.map(normalizeSchool) : [],
+        deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds : [],
+      };
+    } else {
+      // One-time migration from legacy v2 full-list key into compact overlay
+      const legacyRaw = localStorage.getItem(STORAGE_KEYS.schools);
+      if (legacyRaw) {
+        const legacyParsed = JSON.parse(legacyRaw);
+        if (Array.isArray(legacyParsed) && legacyParsed.length > 0) {
+          const normalizedLegacy = legacyParsed.map(normalizeSchool);
+          const customOrEdited = normalizedLegacy.filter((s) => {
+            if (!baseMap.has(s.id)) return true;
+            // Preserve user-edited seed schools (e.g. password changed, updated info)
+            return s.updatedAt !== baseMap.get(s.id)!.updatedAt || isHashedSecret(s.portalPassword);
+          });
+          overlay = { upserted: customOrEdited, deletedIds: [] };
+          try {
+            localStorage.setItem(STORAGE_KEYS.schoolsOverlay, JSON.stringify(overlay));
+            localStorage.removeItem(STORAGE_KEYS.schools);
+          } catch {
+            // Ignore quota issues during migration
+          }
+        }
+      }
+    }
+  } catch {
+    overlay = { upserted: [], deletedIds: [] };
+  }
+
+  const deletedSet = new Set(overlay.deletedIds);
+  const upsertedMap = new Map<string, School>();
+  for (const s of overlay.upserted) {
+    if (!deletedSet.has(s.id)) {
+      upsertedMap.set(s.id, s);
+    }
+  }
+
+  const result: School[] = [];
+  for (const base of baseList) {
+    if (deletedSet.has(base.id)) continue;
+    const override = upsertedMap.get(base.id);
+    if (override) {
+      result.push(override);
+      upsertedMap.delete(base.id);
+    } else {
+      result.push(base);
+    }
+  }
+  for (const extra of upsertedMap.values()) {
+    result.push(extra);
+  }
+  return result;
 }
 
 export function saveSchools(schools: School[]): void {
-  localStorage.setItem(STORAGE_KEYS.schools, JSON.stringify(schools));
+  const { map: baseMap } = ensureBaseSchools();
+  const presentIds = new Set<string>();
+  const upserted: School[] = [];
+  for (const s of schools) {
+    presentIds.add(s.id);
+    const baseRef = baseMap.get(s.id);
+    if (!baseRef || baseRef !== s) {
+      upserted.push(s);
+    }
+  }
+  const deletedIds: string[] = [];
+  for (const id of baseMap.keys()) {
+    if (!presentIds.has(id)) {
+      deletedIds.push(id);
+    }
+  }
+  try {
+    const payload: SchoolsOverlay = { upserted, deletedIds };
+    localStorage.setItem(STORAGE_KEYS.schoolsOverlay, JSON.stringify(payload));
+    localStorage.removeItem(STORAGE_KEYS.schools);
+  } catch (err) {
+    console.warn('Could not persist schools overlay to localStorage:', err);
+  }
+}
+
+export function resetSchoolsCache(): void {
+  cachedBaseSchools = null;
+  cachedBaseMap = null;
+  localStorage.removeItem(STORAGE_KEYS.schoolsOverlay);
+  localStorage.removeItem(STORAGE_KEYS.schools);
 }
 
 function normalizeStaff(m: Partial<StaffMember>): StaffMember {
@@ -449,6 +579,8 @@ export function saveAssignments(assignments: InspectionAssignment[]): void {
 export function clearAndResetDemoData(): void {
   // Also purge any legacy v1 EduTrack keys on explicit reset
   Object.values(STORAGE_KEYS).forEach((key) => localStorage.removeItem(key));
+  cachedBaseSchools = null;
+  cachedBaseMap = null;
   [
     'edutrack_mne_admins_v1',
     'edutrack_mne_session_v1',

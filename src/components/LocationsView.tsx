@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, ExternalLink, MapPin } from 'lucide-react';
+import { Check, Copy, ExternalLink, MapPin, Search } from 'lucide-react';
+import { RYK_MAPS_SOURCE_URL } from '../data/rykSchoolsData';
 import type { PhotoLog, School, StaffMember } from '../types/mne';
 import { formatCoords, formatDisplayDate, getMapLink } from '../utils/storage';
 import { EvaluationStatusText } from './StatusText';
@@ -13,17 +14,41 @@ interface LocationsViewProps {
 
 export function LocationsView({ schools, staff, photos, onOpenSchool }: LocationsViewProps) {
   const [districtFilter, setDistrictFilter] = useState('All');
+  const [tehsilFilter, setTehsilFilter] = useState('All');
+  const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(schools[0]?.id || null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 50;
 
   const districts = useMemo(
     () => ['All', ...Array.from(new Set(schools.map((s) => s.district))).sort()],
     [schools]
   );
 
-  const filtered = useMemo(
-    () => (districtFilter === 'All' ? schools : schools.filter((s) => s.district === districtFilter)),
-    [schools, districtFilter]
+  const tehsils = useMemo(() => {
+    const scope =
+      districtFilter === 'All' ? schools : schools.filter((s) => s.district === districtFilter);
+    return ['All', ...Array.from(new Set(scope.map((s) => s.tehsil).filter(Boolean))).sort()];
+  }, [schools, districtFilter]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return schools.filter((s) => {
+      if (districtFilter !== 'All' && s.district !== districtFilter) return false;
+      if (tehsilFilter !== 'All' && s.tehsil !== tehsilFilter) return false;
+      if (!q) return true;
+      return `${s.name} ${s.completeCode} ${s.emisCode} ${s.tehsil} ${s.address}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [schools, districtFilter, tehsilFilter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedSchools = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage]
   );
 
   const pinnedSchools = useMemo(
@@ -95,22 +120,66 @@ export function LocationsView({ schools, staff, photos, onOpenSchool }: Location
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EEF0F4] rounded-lg self-start lg:self-auto">
-          {districts.map((dist) => (
-            <button
-              key={dist}
-              type="button"
-              onClick={() => setDistrictFilter(dist)}
-              className={`px-3 py-1.5 text-[13px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                districtFilter === dist
-                  ? 'bg-white text-[#0F172A] shadow-xs'
-                  : 'text-[#4E5B6B] hover:text-[#0F172A]'
-              }`}
-            >
-              {dist === 'All' ? 'All Districts' : dist}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={RYK_MAPS_SOURCE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#0F5C4E]/30 bg-[#EAF3F1] text-[#0F5C4E] text-[12px] font-semibold hover:bg-[#D8ECE7] whitespace-nowrap"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            RYK Google Map Source
+            <ExternalLink className="w-3 h-3" />
+          </a>
         </div>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="bg-white border border-[#E2E6EC] rounded-lg p-3.5 flex flex-wrap items-center gap-2.5">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search by school name, code, tehsil, address..."
+            className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-[13px] border border-[#CBD3DE] rounded-md focus:outline-none focus:border-[#0F5C4E]"
+          />
+        </div>
+        <select
+          value={districtFilter}
+          onChange={(e) => {
+            setDistrictFilter(e.target.value);
+            setTehsilFilter('All');
+            setPage(1);
+          }}
+          aria-label="Filter by district"
+          className="min-h-[38px] px-2.5 py-1.5 text-[13px] bg-white border border-[#CBD3DE] rounded-md"
+        >
+          {districts.map((dist) => (
+            <option key={dist} value={dist}>
+              {dist === 'All' ? 'All Districts' : dist}
+            </option>
+          ))}
+        </select>
+        <select
+          value={tehsilFilter}
+          onChange={(e) => {
+            setTehsilFilter(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Filter by tehsil"
+          className="min-h-[38px] px-2.5 py-1.5 text-[13px] bg-white border border-[#CBD3DE] rounded-md"
+        >
+          {tehsils.map((t) => (
+            <option key={t} value={t}>
+              {t === 'All' ? 'All Tehsils' : t}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Spatial plot + selected detail */}
@@ -177,6 +246,7 @@ export function LocationsView({ schools, staff, photos, onOpenSchool }: Location
                   const cy = (pt.y / 100) * 420;
                   const isSelected = activeSchool?.id === s.id;
                   const color = statusColor(s.status);
+                  const showLabel = isSelected || pinnedSchools.length <= 25;
                   const shortLabel = s.name.length > 22 ? `${s.name.slice(0, 21)}…` : s.name;
                   const labelRight = cx < 560;
                   return (
@@ -185,28 +255,32 @@ export function LocationsView({ schools, staff, photos, onOpenSchool }: Location
                       onClick={() => setSelectedId(s.id)}
                       className="cursor-pointer"
                     >
+                      <title>{`${s.name} (${s.emisCode}) — ${s.tehsil}`}</title>
                       {isSelected && (
-                        <circle cx={cx} cy={cy} r={16} fill={color} fillOpacity={0.14} stroke={color} strokeWidth={1.5} />
+                        <circle cx={cx} cy={cy} r={14} fill={color} fillOpacity={0.18} stroke={color} strokeWidth={1.5} />
                       )}
                       <circle
                         cx={cx}
                         cy={cy}
-                        r={isSelected ? 7.5 : 6}
+                        r={isSelected ? 7 : pinnedSchools.length > 100 ? 3.5 : 5.5}
                         fill={color}
-                        stroke="#FFFFFF"
-                        strokeWidth={2}
+                        fillOpacity={isSelected ? 1 : pinnedSchools.length > 100 ? 0.78 : 1}
+                        stroke={pinnedSchools.length > 100 && !isSelected ? 'none' : '#FFFFFF'}
+                        strokeWidth={isSelected ? 2 : 1.5}
                       />
-                      <text
-                        x={labelRight ? cx + 11 : cx - 11}
-                        y={cy + 4}
-                        textAnchor={labelRight ? 'start' : 'end'}
-                        fontSize={isSelected ? 12 : 11}
-                        fontWeight={isSelected ? 600 : 500}
-                        fill="#0F172A"
-                        fontFamily="Public Sans, sans-serif"
-                      >
-                        {shortLabel}
-                      </text>
+                      {showLabel && (
+                        <text
+                          x={labelRight ? cx + 11 : cx - 11}
+                          y={cy + 4}
+                          textAnchor={labelRight ? 'start' : 'end'}
+                          fontSize={isSelected ? 12 : 11}
+                          fontWeight={isSelected ? 600 : 500}
+                          fill="#0F172A"
+                          fontFamily="Public Sans, sans-serif"
+                        >
+                          {shortLabel}
+                        </text>
+                      )}
                     </g>
                   );
                 })}
@@ -325,7 +399,7 @@ export function LocationsView({ schools, staff, photos, onOpenSchool }: Location
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF0F4] text-[14px]">
-              {filtered.map((s) => {
+              {pagedSchools.map((s) => {
                 const mapLink = getMapLink(s.latitude, s.longitude);
                 return (
                   <tr
@@ -379,6 +453,35 @@ export function LocationsView({ schools, staff, photos, onOpenSchool }: Location
             </tbody>
           </table>
         </div>
+        {filtered.length > PAGE_SIZE && (
+          <div className="px-5 py-3 border-t border-[#E2E6EC] bg-[#FAFBFD] flex flex-wrap items-center justify-between gap-3 text-[13px]">
+            <span className="text-[#4E5B6B] font-mono tabular-nums">
+              Showing {(safePage - 1) * PAGE_SIZE + 1}–
+              {Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length} schools
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="min-h-[34px] px-3 py-1 rounded border border-[#CBD3DE] bg-white text-[#334155] font-medium hover:bg-[#F6F7F9] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Previous
+              </button>
+              <span className="font-mono tabular-nums text-[#0F172A] px-1">
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="min-h-[34px] px-3 py-1 rounded border border-[#CBD3DE] bg-white text-[#334155] font-medium hover:bg-[#F6F7F9] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

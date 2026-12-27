@@ -15,10 +15,10 @@ export default defineConfig(() => {
         includeAssets: ['apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'DigimonPEF — Monitoring PEF',
-          short_name: 'DigimonPEF',
+          name: 'Monitoring PEF',
+          short_name: 'Monitoring PEF',
           description:
-            'Official Punjab Education Foundation (PEF) school monitoring, evaluation, visits, and reporting mobile app.',
+            'Official Punjab Education Foundation (PEF) school monitoring, verification, clusters, and field inspection mobile app.',
           theme_color: '#0F5C4E',
           background_color: '#0F2C27',
           display: 'standalone',

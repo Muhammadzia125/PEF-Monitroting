@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Plus, Upload, UserPlus } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Plus, Upload, UserPlus } from 'lucide-react';
 import type { AppView, MonitorVisit, PhotoLog, School, StaffMember } from '../types/mne';
 import { formatCoords, formatDisplayDate } from '../utils/storage';
 import { EvaluationStatusText, IndicatorStatusText, PhotoImage } from './StatusText';
@@ -11,6 +11,7 @@ interface OverviewViewProps {
   visits?: MonitorVisit[];
   isAdmin?: boolean;
   monitorCount?: number;
+  pendingCorrectionCount?: number;
   onNavigate: (view: AppView) => void;
   onOpenSchool: (schoolId: string) => void;
   onOpenPhoto: (photoId: string) => void;
@@ -27,6 +28,7 @@ export function OverviewView({
   visits = [],
   isAdmin = false,
   monitorCount = 0,
+  pendingCorrectionCount = 0,
   onNavigate,
   onOpenSchool,
   onOpenPhoto,
@@ -212,6 +214,34 @@ export function OverviewView({
           ))}
         </div>
       </div>
+
+      {/* Pending Correction Requests Live Alert (Admin Only) */}
+      {isAdmin && pendingCorrectionCount > 0 && (
+        <section className="bg-[#FFFBEB] border border-[#F59E0B]/50 rounded-lg px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[#FEF3C7] text-[#B45309] flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[14px] font-semibold text-[#92400E]">
+                {pendingCorrectionCount} Pending Correction{' '}
+                {pendingCorrectionCount === 1 ? 'Request' : 'Requests'}
+              </div>
+              <div className="text-[12px] text-[#B45309]">
+                Submitted by field monitors and waiting for your Accept or Reject decision.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('corrections')}
+            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-[#D97706] hover:bg-[#B45309] text-white text-[13px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Review Requests
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </section>
+      )}
 
       {/* Admin Portal Quick Login Controls */}
       {isAdmin && (onCreateMonitorLogin || onCreateSchoolLogin) && (

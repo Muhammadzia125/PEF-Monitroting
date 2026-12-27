@@ -46,7 +46,7 @@ export function BrandEmblems({
               variant === 'dark' ? 'text-[#CBE0DC]' : 'text-[#4E5B6B]'
             }`}
           >
-            DigimonPEF · Monitoring &amp; Evaluation
+            Monitoring PEF · Monitoring &amp; Evaluation
           </div>
         </div>
       )}

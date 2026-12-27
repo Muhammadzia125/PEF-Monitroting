@@ -1,35 +1,67 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
+  Building2,
   Calendar,
   CalendarClock,
+  CalendarX2,
+  Camera,
   CheckCircle2,
+  CheckSquare,
   ClipboardCheck,
   Clock,
+  Database,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
+  FileBarChart2,
   FileEdit,
+  GraduationCap,
   Layers,
+  LayoutDashboard,
+  LogOut,
   MapPin,
   Plus,
+  RefreshCw,
+  School as SchoolIcon,
   Search,
   Send,
+  Server,
   ShieldCheck,
+  Smartphone,
   Trash2,
+  User,
   UserCheck,
+  UserCog,
+  Users,
   X,
 } from 'lucide-react';
 import { BrandEmblems } from './BrandEmblems';
 import { PWAInstallButton } from './PWAInstallButton';
+import {
+  MobileClusterList,
+  MobileSchoolDetailScreen,
+  MobileSchoolsDirectory,
+  MobileSisSubmittedList,
+} from './MobileSchoolInspectionFlow';
+import { RYK_MAPS_SOURCE_URL } from '../data/rykSchoolsData';
+import { PUNJAB_MAPS_SOURCE_URL } from '../data/punjabMapSchoolsData';
 import { VISIT_TYPES, createVisitChecklist } from '../data/pefPolicies';
+import type { LastMapSyncInfo } from '../utils/mapsSyncApi';
 import type {
   AdminAccount,
+  AppView,
   DistrictEntry,
   InspectionAssignment,
   MonitorVisit,
+  PhotoLog,
   School,
+  SchoolCategory,
   SchoolCluster,
+  StaffMember,
+  StudentRecord,
   VisitType,
 } from '../types/mne';
 import {
@@ -63,6 +95,8 @@ interface DigimonAppViewProps {
   currentMonitorId?: string;
   currentUserName: string;
   currentUsername: string;
+  roleBadge?: string;
+  onSignOut?: () => void;
   onSaveCluster: (cluster: SchoolCluster) => void;
   onDeleteCluster: (clusterId: string) => void;
   onAddAssignments: (items: InspectionAssignment[]) => void;
@@ -70,6 +104,20 @@ interface DigimonAppViewProps {
   onDeleteAssignment: (assignmentId: string) => void;
   onSubmitInspection: (assignment: InspectionAssignment, visit: MonitorVisit) => void;
   onOpenSchool: (schoolId: string) => void;
+  onNavigate?: (view: AppView) => void;
+  onOpenBackup?: () => void;
+  onResyncSchools?: () => void;
+  onOpenMapVerify?: () => void;
+  lastMapSync?: LastMapSyncInfo | null;
+  studentsCount?: number;
+  staffCount?: number;
+  visitsCount?: number;
+  photosCount?: number;
+  photos?: PhotoLog[];
+  staff?: StaffMember[];
+  students?: StudentRecord[];
+  visits?: MonitorVisit[];
+  totalIndicatorChecks?: number;
   onNotify: (msg: string) => void;
 }
 
@@ -98,6 +146,8 @@ export function DigimonAppView({
   currentMonitorId,
   currentUserName,
   currentUsername,
+  roleBadge,
+  onSignOut,
   onSaveCluster,
   onDeleteCluster,
   onAddAssignments,
@@ -105,10 +155,42 @@ export function DigimonAppView({
   onDeleteAssignment,
   onSubmitInspection,
   onOpenSchool,
+  onNavigate,
+  onOpenBackup,
+  onResyncSchools,
+  onOpenMapVerify,
+  lastMapSync = null,
+  studentsCount = 0,
+  staffCount = 0,
+  visitsCount = 0,
+  photosCount = 0,
+  photos = [],
+  staff = [],
+  students = [],
+  visits = [],
+  totalIndicatorChecks = 0,
   onNotify,
 }: DigimonAppViewProps) {
   const today = useMemo(() => todayIso(), []);
   const tomorrow = useMemo(() => getTomorrowIso(), []);
+  const [confirmResync, setConfirmResync] = useState(false);
+  const [aSchoolSearch, setASchoolSearch] = useState('');
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [mobileSelectedAssignmentId, setMobileSelectedAssignmentId] = useState<string | null>(null);
+  const [mobileDirectoryCategory, setMobileDirectoryCategory] = useState<'All' | SchoolCategory | null>(null);
+
+  const rykSchoolCount = useMemo(
+    () => schools.filter((s) => s.district === 'Rahim Yar Khan').length,
+    [schools]
+  );
+
+  const schoolCategoryCounts = useMemo(() => {
+    const c: Record<string, number> = { All: schools.length, EVS: 0, FAS: 0, NSP: 0, PSRap: 0 };
+    for (const s of schools) {
+      c[s.category] = (c[s.category] || 0) + 1;
+    }
+    return c;
+  }, [schools]);
 
   const [activeQueue, setActiveQueue] = useState<QueueTab>('today');
   const [search, setSearch] = useState('');
@@ -419,6 +501,16 @@ export function DigimonAppView({
     });
   }, [schools, cSchoolSearch]);
 
+  const filteredAssignSchools = useMemo(() => {
+    const q = aSchoolSearch.trim().toLowerCase();
+    return schools.filter((s) => {
+      if (!q) return true;
+      return `${s.name} ${s.completeCode} ${s.emisCode} ${s.district} ${s.tehsil}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [schools, aSchoolSearch]);
+
   // Open Assign Inspection Modal
   const openAssignModal = (presetCluster?: SchoolCluster) => {
     if (presetCluster) {
@@ -435,6 +527,7 @@ export function DigimonAppView({
       setAMonitorId(monitors[0]?.id || '');
     }
     setASchoolId(schools[0]?.id || '');
+    setASchoolSearch('');
     setAVisitType('Functionality Visit');
     setADate(activeQueue === 'tomorrow' ? tomorrow : today);
     setANotes('');
@@ -649,7 +742,7 @@ export function DigimonAppView({
       visitDate: today,
       visitTime: currentTimeHhMm(),
       visitType: activeAssignment.visitType,
-      purpose: `DigimonPEF Scheduled ${activeAssignment.visitType} (${activeAssignment.scheduledDate})`,
+      purpose: `Monitoring PEF Scheduled ${activeAssignment.visitType} (${activeAssignment.scheduledDate})`,
       checklist: createVisitChecklist(activeAssignment.visitType),
       approvedCount: updated.approvedCount ?? 0,
       maintenanceCount: updated.maintenanceCount ?? 0,
@@ -669,7 +762,7 @@ export function DigimonAppView({
       booksDeficit: updated.booksDeficit,
       teacherRegisterLastDate: updated.teacherRegisterLastDate,
       visitRegisterLastDate: updated.visitRegisterLastDate,
-      summaryNotes: updated.notes || `Completed via DigimonPEF Field App.`,
+      summaryNotes: updated.notes || `Completed via Monitoring PEF.`,
       createdAt: new Date().toISOString(),
     };
 
@@ -680,7 +773,7 @@ export function DigimonAppView({
   const handleExportScheduleCsv = () => {
     if (!isAdmin) return;
     exportCsv(
-      'DigimonPEF_Inspections_Schedule',
+      'PEF_Monitor_Pro_Schedule',
       [
         'Scheduled Date',
         'Status',
@@ -733,7 +826,7 @@ export function DigimonAppView({
         ];
       })
     );
-    onNotify('Exported DigimonPEF schedule CSV.');
+    onNotify('Exported Monitoring PEF schedule CSV.');
   };
 
   const queueTiles: {
@@ -879,9 +972,517 @@ export function DigimonAppView({
 
   const activeSch = activeAssignment ? schoolMap.get(activeAssignment.schoolId) : null;
   const activeIsReadOnly = activeAssignment?.status === 'Submitted';
+  const activeTile = queueTiles.find((t) => t.id === activeQueue) || queueTiles[0];
+
+  const mobileStackCards: {
+    id: QueueTab;
+    label: string;
+    count: number;
+    icon: typeof Calendar;
+    iconColor: string;
+    iconBg: string;
+  }[] = [
+    {
+      id: 'today',
+      label: 'Todays Inspections',
+      count: counts.today,
+      icon: Calendar,
+      iconColor: 'text-[#0EA5E9]',
+      iconBg: 'bg-[#F0F9FF]',
+    },
+    {
+      id: 'submitted',
+      label: 'Submitted Inspections',
+      count: counts.submitted,
+      icon: ClipboardCheck,
+      iconColor: 'text-[#0D9488]',
+      iconBg: 'bg-[#F0FDFA]',
+    },
+    {
+      id: 'draft',
+      label: 'Draft Inspections',
+      count: counts.draft,
+      icon: FileEdit,
+      iconColor: 'text-[#EAB308]',
+      iconBg: 'bg-[#FEFCE8]',
+    },
+    {
+      id: 'overdue',
+      label: 'Overdue Inspections',
+      count: counts.overdue,
+      icon: CalendarX2,
+      iconColor: 'text-[#EF4444]',
+      iconBg: 'bg-[#FEF2F2]',
+    },
+    {
+      id: 'sis_pending',
+      label: 'SIS Verification',
+      count: counts.sis_pending,
+      icon: Server,
+      iconColor: 'text-[#A855F7]',
+      iconBg: 'bg-[#FAF5FF]',
+    },
+    {
+      id: 'tomorrow',
+      label: "Tomorrow's Inspections",
+      count: counts.tomorrow,
+      icon: CalendarClock,
+      iconColor: 'text-[#0F172A]',
+      iconBg: 'bg-[#F1F5F9]',
+    },
+    {
+      id: 'sis_submitted',
+      label: 'Submitted SIS Verifications',
+      count: counts.sis_submitted,
+      icon: SchoolIcon,
+      iconColor: 'text-[#15803D]',
+      iconBg: 'bg-[#F0FDF4]',
+    },
+  ];
+
+  const handleMobileRefresh = () => {
+    if (isAdmin && onOpenMapVerify) {
+      onOpenMapVerify();
+    } else {
+      onNotify(`Data synced (${schools.length} schools · ${scopedAssignments.length} schedules).`);
+    }
+  };
+
+  const openMobileQueue = (tab: QueueTab) => {
+    setActiveQueue(tab);
+    setMobileDetailOpen(true);
+  };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 lg:space-y-6">
+      {/* MOBILE APP HOME (Royal Cobalt Blue, matches mobile reference screenshots) */}
+      <div className="lg:hidden">
+        {isAdmin && mobileDirectoryCategory !== null ? (
+          <MobileSchoolsDirectory
+            schools={schools}
+            initialCategory={mobileDirectoryCategory}
+            onBack={() => setMobileDirectoryCategory(null)}
+            onOpenSchool={onOpenSchool}
+          />
+        ) : !mobileDetailOpen ? (
+          <div className="min-h-[calc(100vh-5rem)] bg-[#F1F5F9] pb-8">
+            {/* Royal Blue App Bar */}
+            <div className="bg-[#0A3BA8] text-white px-4 pt-5 pb-16">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-12 h-12 rounded-xl bg-white text-[#64748B] flex items-center justify-center shrink-0 shadow-sm">
+                    <User className="w-7 h-7" strokeWidth={1.9} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[16px] font-bold text-white leading-tight truncate">
+                      {currentUserName}
+                    </div>
+                    <div className="text-[13px] font-medium text-white/85 leading-snug mt-0.5 truncate">
+                      {roleBadge || (isAdmin ? 'Admin' : 'MEO')}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleMobileRefresh}
+                    aria-label="Sync and verify data"
+                    title={isAdmin ? 'Fetch & Verify Map' : 'Sync Data'}
+                    className="w-10 h-10 rounded-full hover:bg-white/15 active:bg-white/25 flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-5 h-5 text-white" strokeWidth={2.1} />
+                  </button>
+                  {onSignOut && (
+                    <button
+                      type="button"
+                      onClick={onSignOut}
+                      aria-label="Sign out"
+                      title="Sign out"
+                      className="w-10 h-10 rounded-full hover:bg-white/15 active:bg-white/25 flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <LogOut className="w-5 h-5 text-white" strokeWidth={2.1} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 7 Overlapping Stacked White Cards */}
+            <div className="-mt-11 px-4 space-y-3">
+              {mobileStackCards.map((card) => {
+                const Icon = card.icon;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => openMobileQueue(card.id)}
+                    className="w-full bg-white rounded-2xl border border-[#E2E6EC]/70 shadow-[0_2px_12px_rgba(15,23,42,0.06)] px-5 py-4 flex items-center gap-5 text-left active:scale-[0.99] transition-transform cursor-pointer"
+                  >
+                    <div
+                      className={`w-12 h-12 rounded-xl ${card.iconBg} flex items-center justify-center shrink-0`}
+                    >
+                      <Icon className={`w-7 h-7 ${card.iconColor}`} strokeWidth={2} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[22px] font-bold text-[#0F172A] tabular-nums leading-tight">
+                        {card.count}
+                      </div>
+                      <div className="text-[15px] font-medium text-[#334155] leading-snug mt-0.5 truncate">
+                        {card.label}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+
+              {/* Monitor sees ONLY assigned queues + Monitoring Indicators (no Quick Tools or extra data) */}
+              {!isAdmin && onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('indicators')}
+                  className="w-full bg-white rounded-2xl border border-[#E2E6EC]/70 shadow-[0_2px_12px_rgba(15,23,42,0.06)] px-5 py-4 flex items-center gap-5 text-left active:scale-[0.99] transition-transform cursor-pointer"
+                >
+                  <div className="w-12 h-12 rounded-xl bg-[#EAF3F1] flex items-center justify-center shrink-0">
+                    <CheckSquare className="w-7 h-7 text-[#0F5C4E]" strokeWidth={2} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[16px] font-bold text-[#0F172A] leading-tight truncate">
+                      Monitoring Indicators
+                    </div>
+                    <div className="text-[13px] text-[#64748B] leading-snug mt-0.5 truncate">
+                      Review indicators for assigned schools
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {/* Admin-only: Browse Schools by Category, Install App & Quick Tools */}
+              {isAdmin && (
+              <div className="pt-3 space-y-3">
+                <div className="bg-white rounded-2xl border border-[#E2E6EC]/70 shadow-[0_2px_12px_rgba(15,23,42,0.05)] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Schools by Category
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMobileDirectoryCategory('All')}
+                      className="text-[12px] font-bold text-[#0A3BA8] cursor-pointer"
+                    >
+                      Search All ({schoolCategoryCounts.All})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {([
+                      { id: 'EVS', label: 'EVS Schools', desc: 'Education Voucher', color: 'text-[#6D28D9]', bg: 'bg-[#F5F3FF]' },
+                      { id: 'FAS', label: 'FAS Schools', desc: 'Foundation Assisted', color: 'text-[#0A3BA8]', bg: 'bg-[#EFF6FF]' },
+                      { id: 'NSP', label: 'NSP Schools', desc: 'New School Program', color: 'text-[#0D9488]', bg: 'bg-[#F0FDFA]' },
+                      { id: 'PSRap', label: 'PSRap Schools', desc: 'Partner Support', color: 'text-[#B45309]', bg: 'bg-[#FFFBEB]' },
+                    ] as const).map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setMobileDirectoryCategory(cat.id)}
+                        className={`rounded-xl ${cat.bg} border border-[#E2E6EC]/70 px-3 py-3 text-left active:scale-[0.98] transition-transform cursor-pointer`}
+                      >
+                        <div className={`text-[18px] font-bold font-mono tabular-nums leading-tight ${cat.color}`}>
+                          {schoolCategoryCounts[cat.id] || 0}
+                        </div>
+                        <div className="text-[13px] font-semibold text-[#0F172A] mt-0.5 truncate">
+                          {cat.label}
+                        </div>
+                        <div className="text-[10px] text-[#64748B] truncate">
+                          {cat.desc}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <PWAInstallButton variant="card" />
+
+                <div className="bg-white rounded-2xl border border-[#E2E6EC]/70 shadow-[0_2px_12px_rgba(15,23,42,0.05)] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-bold uppercase tracking-wider text-[#64748B]">
+                      Quick Tools
+                    </span>
+                    <span className="text-[11px] font-mono tabular-nums text-[#0A3BA8] font-semibold">
+                      {schools.length} schools
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openMobileQueue('clusters')}
+                      className="min-h-[42px] px-3 py-2 rounded-xl border border-[#E2E6EC] bg-[#F8FAFC] flex items-center gap-2 text-[13px] font-medium text-[#0F172A] active:bg-[#EFF6FF] cursor-pointer"
+                    >
+                      <Layers className="w-4 h-4 text-[#0A3BA8] shrink-0" />
+                      <span className="truncate">Clusters ({counts.clusters})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openMobileQueue('all')}
+                      className="min-h-[42px] px-3 py-2 rounded-xl border border-[#E2E6EC] bg-[#F8FAFC] flex items-center gap-2 text-[13px] font-medium text-[#0F172A] active:bg-[#EFF6FF] cursor-pointer"
+                    >
+                      <ClipboardCheck className="w-4 h-4 text-[#0A3BA8] shrink-0" />
+                      <span className="truncate">All Schedule ({counts.all})</span>
+                    </button>
+
+                    {isAdmin && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={openCreateCluster}
+                          className="min-h-[42px] px-3 py-2 rounded-xl border border-[#0A3BA8]/30 bg-[#EFF6FF] flex items-center gap-2 text-[13px] font-semibold text-[#0A3BA8] cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4 shrink-0" />
+                          <span className="truncate">New Cluster</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openAssignModal()}
+                          className="min-h-[42px] px-3 py-2 rounded-xl bg-[#0A3BA8] text-white flex items-center gap-2 text-[13px] font-semibold cursor-pointer"
+                        >
+                          <Send className="w-4 h-4 shrink-0" />
+                          <span className="truncate">Assign Visit</span>
+                        </button>
+                      </>
+                    )}
+
+                    {onNavigate &&
+                      ([
+                        { id: 'schools', label: 'Schools', icon: SchoolIcon, adminOnly: false },
+                        { id: 'locations', label: 'GPS Map', icon: MapPin, adminOnly: false },
+                        { id: 'students', label: 'Students', icon: GraduationCap, adminOnly: false },
+                        { id: 'staff', label: 'Staff CNIC', icon: Users, adminOnly: false },
+                        { id: 'photos', label: 'Photos', icon: Camera, adminOnly: false },
+                        { id: 'visits', label: 'Visits', icon: ClipboardCheck, adminOnly: false },
+                        { id: 'indicators', label: 'Indicators', icon: CheckSquare, adminOnly: false },
+                        { id: 'reports', label: 'Eval Reports', icon: FileBarChart2, adminOnly: true },
+                        { id: 'districts', label: 'Districts', icon: Building2, adminOnly: true },
+                        { id: 'accounts', label: 'Logins', icon: UserCog, adminOnly: true },
+                      ] as const)
+                        .filter((item) => !item.adminOnly || isAdmin)
+                        .map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => onNavigate(item.id)}
+                              className="min-h-[42px] px-3 py-2 rounded-xl border border-[#E2E6EC] bg-[#FAFBFD] flex items-center gap-2 text-[13px] font-medium text-[#0F172A] active:bg-[#EFF6FF] cursor-pointer"
+                            >
+                              <Icon className="w-4 h-4 text-[#0A3BA8] shrink-0" />
+                              <span className="truncate">{item.label}</span>
+                            </button>
+                          );
+                        })}
+                  </div>
+
+                  {isAdmin && (
+                    <div className="flex flex-wrap gap-2 pt-2 border-t border-[#EEF0F4]">
+                      {onOpenMapVerify && (
+                        <button
+                          type="button"
+                          onClick={onOpenMapVerify}
+                          className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#0A3BA8]/30 bg-[#EFF6FF] text-[#0A3BA8] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          Fetch &amp; Verify Map
+                        </button>
+                      )}
+                      {onResyncSchools &&
+                        (confirmResync ? (
+                          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] text-[12px]">
+                            <span className="text-[#991B1B] font-medium">Re-sync?</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onResyncSchools();
+                                setConfirmResync(false);
+                              }}
+                              className="font-semibold text-[#B91C1C] cursor-pointer"
+                            >
+                              Yes
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmResync(false)}
+                              className="text-[#4E5B6B] cursor-pointer"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmResync(true)}
+                            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#CBD3DE] bg-white text-[#334155] text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            Reset &amp; Re-sync
+                          </button>
+                        ))}
+                      {onOpenBackup && (
+                        <button
+                          type="button"
+                          onClick={onOpenBackup}
+                          className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#CBD3DE] bg-white text-[#334155] text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Database className="w-3.5 h-3.5" />
+                          Backup
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {lastMapSync && (
+                    <div className="text-[11px] text-[#166534] font-medium flex items-center gap-1.5 pt-1">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Map verified ({lastMapSync.totalFetched} checked) on{' '}
+                        {new Date(lastMapSync.syncedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+              )}
+            </div>
+          </div>
+        ) : mobileSelectedAssignmentId && scopedAssignments.some((a) => a.id === mobileSelectedAssignmentId) ? (
+          <MobileSchoolDetailScreen
+            assignment={scopedAssignments.find((a) => a.id === mobileSelectedAssignmentId)!}
+            school={
+              schoolMap.get(
+                scopedAssignments.find((a) => a.id === mobileSelectedAssignmentId)!.schoolId
+              ) || null
+            }
+            photos={photos}
+            staff={staff}
+            students={students}
+            visits={visits}
+            currentUserName={currentUserName}
+            isAdmin={isAdmin}
+            onBack={() => setMobileSelectedAssignmentId(null)}
+            onUpdateAssignment={onUpdateAssignment}
+            onOpenFullForm={(asn) => openInspectionModal(asn)}
+            onOpenSchoolDossier={onOpenSchool}
+            onNotify={onNotify}
+          />
+        ) : (
+          <div className="min-h-[calc(100vh-3.5rem)] bg-[#F1F5F9] pb-8">
+            <div className="bg-[#0A3BA8] text-white px-4 py-3.5 flex items-center justify-between gap-2 sticky top-0 z-20 shadow-sm">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileSelectedAssignmentId(null);
+                    setMobileDetailOpen(false);
+                  }}
+                  aria-label="Back to dashboard"
+                  className="w-9 h-9 rounded-lg hover:bg-white/15 flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-5 h-5 text-white" />
+                </button>
+                <div className="min-w-0">
+                  <div className="text-[17px] font-bold leading-tight truncate">
+                    {activeQueue === 'submitted'
+                      ? 'Submitted Inspections'
+                      : activeQueue === 'sis_submitted'
+                      ? 'Submitted SIS Verifications.'
+                      : activeQueue === 'today'
+                      ? 'Todays Inspections'
+                      : activeQueue === 'tomorrow'
+                      ? "Tomorrow's Inspections"
+                      : activeQueue === 'draft'
+                      ? 'Draft Inspections'
+                      : activeQueue === 'overdue'
+                      ? 'Overdue Inspections'
+                      : activeQueue === 'sis_pending'
+                      ? 'SIS Verification'
+                      : activeTile.label}
+                  </div>
+                </div>
+              </div>
+
+              {isAdmin && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={openCreateCluster}
+                    aria-label="New cluster"
+                    className="h-9 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Layers className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAssignModal()}
+                    aria-label="Assign inspection"
+                    className="h-9 px-3 rounded-lg bg-white text-[#0A3BA8] text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Assign
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {activeQueue !== 'clusters' && (
+              <div className="px-4 pt-3 pb-2 space-y-3">
+                {activeQueue === 'sis_submitted' ? (
+                  <MobileSisSubmittedList
+                    assignments={scopedAssignments.filter(
+                      (a) => a.visitType === 'SIS Verification' && a.status === 'Submitted'
+                    )}
+                    schoolMap={schoolMap}
+                    onSelectAssignment={(asn) => setMobileSelectedAssignmentId(asn.id)}
+                  />
+                ) : (
+                  <MobileClusterList
+                    assignments={
+                      activeQueue === 'submitted'
+                        ? scopedAssignments.filter((a) => a.status === 'Submitted' && !a.correctionRequested)
+                        : activeQueue === 'today'
+                        ? scopedAssignments.filter((a) => a.status !== 'Submitted' && a.scheduledDate === today)
+                        : activeQueue === 'tomorrow'
+                        ? scopedAssignments.filter((a) => a.status !== 'Submitted' && a.scheduledDate === tomorrow)
+                        : activeQueue === 'draft'
+                        ? scopedAssignments.filter((a) => a.status === 'Draft')
+                        : activeQueue === 'overdue'
+                        ? scopedAssignments.filter((a) => a.status !== 'Submitted' && a.scheduledDate < today)
+                        : activeQueue === 'sis_pending'
+                        ? scopedAssignments.filter((a) => a.visitType === 'SIS Verification' && a.status !== 'Submitted')
+                        : scopedAssignments
+                    }
+                    correctionAssignments={
+                      activeQueue === 'submitted'
+                        ? scopedAssignments.filter(
+                            (a) =>
+                              a.correctionRequested ||
+                              a.correctionStatus === 'Pending' ||
+                              a.correctionStatus === 'Accepted' ||
+                              a.correctionStatus === 'Rejected'
+                          )
+                        : []
+                    }
+                    showCorrectionTabs={activeQueue === 'submitted'}
+                    schoolMap={schoolMap}
+                    today={today}
+                    onSelectAssignment={(asn) => setMobileSelectedAssignmentId(asn.id)}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* DESKTOP HEADER + DATA HUB + QUEUE TILES */}
+      <div className="hidden lg:block space-y-6">
       {/* Header Banner */}
       <div className="bg-white border border-[#E2E6EC] rounded-xl p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex items-start sm:items-center gap-3.5 min-w-0">
@@ -889,21 +1490,42 @@ export function DigimonAppView({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-[20px] sm:text-[22px] font-bold tracking-tight text-[#0F172A] font-display leading-tight">
-                DigimonPEF Field App
+                Monitoring PEF
               </h1>
               <span className="px-2 py-0.5 rounded bg-[#EAF3F1] text-[#0F5C4E] text-[11px] font-semibold tracking-wide uppercase">
-                {isAdmin ? 'Cluster Scheduler' : 'My Field Queue'}
+                {isAdmin ? 'Unified App Hub' : 'My Field Queue'}
               </span>
             </div>
             <p className="text-[13px] text-[#64748B] mt-0.5">
-              Punjab Education Foundation (PEF) · Group schools into clusters, assign monitors by
-              date, and track field &amp; SIS verification queues.
+              {isAdmin
+                ? 'Single connected app for Monitoring PEF — live website data, complete portal interfaces, clusters, and inspection queues.'
+                : 'Your assigned school inspections and monitoring indicators.'}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <PWAInstallButton variant="header" />
+          {!isAdmin && onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('indicators')}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#0F5C4E] text-white text-[13px] font-semibold hover:bg-[#0B473C] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <CheckSquare className="w-4 h-4" />
+              Monitoring Indicators
+            </button>
+          )}
+          {isAdmin && <PWAInstallButton variant="header" />}
+          {isAdmin && onOpenMapVerify && (
+            <button
+              type="button"
+              onClick={onOpenMapVerify}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[#0F5C4E]/35 bg-[#EAF3F1] text-[#0F5C4E] text-[13px] font-semibold hover:bg-[#D8ECE7] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <MapPin className="w-4 h-4" />
+              Fetch &amp; Verify Map
+            </button>
+          )}
           {isAdmin && (
             <>
               <button
@@ -935,6 +1557,163 @@ export function DigimonAppView({
         </div>
       </div>
 
+      {/* Unified Live Website Data & Complete Interface Hub (Admin only) */}
+      {isAdmin && (
+      <div className="bg-white border border-[#E2E6EC] rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-lg bg-[#0F2C27] text-white flex items-center justify-center shrink-0">
+              <Smartphone className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[14px] font-bold text-[#0F172A]">
+                  Monitoring PEF · Live Website Data Hub
+                </h2>
+                <span className="px-2 py-0.5 rounded bg-[#DCFCE7] text-[#166534] text-[10px] font-semibold uppercase tracking-wide">
+                  Single Connected App
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-[#64748B] font-mono tabular-nums">
+                <span><strong className="text-[#0F172A]">{schools.length}</strong> Schools</span>
+                <span><strong className="text-[#0F172A]">{studentsCount}</strong> Students</span>
+                <span><strong className="text-[#0F172A]">{staffCount}</strong> Staff</span>
+                <span><strong className="text-[#0F172A]">{clusters.length}</strong> Clusters</span>
+                <span><strong className="text-[#0F172A]">{scopedAssignments.length}</strong> Schedules</span>
+                <span><strong className="text-[#0F172A]">{visitsCount}</strong> Visits</span>
+                <span><strong className="text-[#0F172A]">{photosCount}</strong> Photos</span>
+                <span><strong className="text-[#0F172A]">{totalIndicatorChecks}</strong> Indicators</span>
+              </div>
+              {lastMapSync && (
+                <div className="text-[11px] text-[#166534] font-medium flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Map verified ({lastMapSync.totalFetched} checked · {lastMapSync.added} new · {lastMapSync.updated} updated) on{' '}
+                    {new Date(lastMapSync.syncedAt).toLocaleDateString()}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href={PUNJAB_MAPS_SOURCE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#0A3BA8]/30 bg-[#EFF6FF] text-[#0A3BA8] text-[12px] font-semibold hover:bg-[#DBEAFE] whitespace-nowrap"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              Punjab PEF Map ({schools.length})
+              <ExternalLink className="w-3 h-3" />
+            </a>
+            <a
+              href={RYK_MAPS_SOURCE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#0F5C4E]/30 bg-[#EAF3F1] text-[#0F5C4E] text-[12px] font-semibold hover:bg-[#D8ECE7] whitespace-nowrap"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              RYK Map ({rykSchoolCount})
+              <ExternalLink className="w-3 h-3" />
+            </a>
+            {isAdmin && onResyncSchools && (
+              confirmResync ? (
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md border border-[#FECACA] bg-[#FEF2F2] text-[12px]">
+                  <span className="text-[#991B1B] font-medium">Reset &amp; re-sync schools?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onResyncSchools();
+                      setConfirmResync(false);
+                    }}
+                    className="font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                  >
+                    Confirm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResync(false)}
+                    className="text-[#4E5B6B] hover:underline cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResync(true)}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#CBD3DE] bg-white text-[#334155] text-[12px] font-medium hover:bg-[#F6F7F9] cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Reset &amp; Re-sync
+                </button>
+              )
+            )}
+            {isAdmin && onOpenBackup && (
+              <button
+                type="button"
+                onClick={onOpenBackup}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#CBD3DE] bg-white text-[#334155] text-[12px] font-medium hover:bg-[#F6F7F9] cursor-pointer whitespace-nowrap"
+              >
+                <Database className="w-3.5 h-3.5" />
+                Backup &amp; Export
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Complete Interfaces Quick Access */}
+        {onNavigate && (
+          <div className="pt-3 border-t border-[#EEF0F4]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] mb-2.5">
+              Complete Interfaces (Directly Connected)
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+              {([
+                { id: 'overview', label: 'Dashboard', count: null, icon: LayoutDashboard, adminOnly: false },
+                { id: 'schools', label: 'Schools', count: schools.length, icon: SchoolIcon, adminOnly: false },
+                { id: 'locations', label: 'GPS Map', count: schools.length, icon: MapPin, adminOnly: false },
+                { id: 'indicators', label: 'Indicators', count: totalIndicatorChecks, icon: CheckSquare, adminOnly: false },
+                { id: 'visits', label: 'Visits', count: visitsCount, icon: ClipboardCheck, adminOnly: false },
+                { id: 'students', label: 'Students', count: studentsCount, icon: GraduationCap, adminOnly: false },
+                { id: 'staff', label: 'Staff CNIC', count: staffCount, icon: Users, adminOnly: false },
+                { id: 'photos', label: 'Photos', count: photosCount, icon: Camera, adminOnly: false },
+                { id: 'reports', label: 'Eval Reports', count: null, icon: FileBarChart2, adminOnly: true },
+                { id: 'corrections', label: 'Corrections', count: assignments.filter((a) => a.correctionRequested).length, icon: AlertTriangle, adminOnly: true },
+                { id: 'districts', label: 'Districts', count: districts.length, icon: Building2, adminOnly: true },
+                { id: 'accounts', label: 'Logins', count: monitors.length + schools.length, icon: UserCog, adminOnly: true },
+              ] as const)
+                .filter((item) => !item.adminOnly || isAdmin)
+                .map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onNavigate(item.id)}
+                      className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border border-[#E2E6EC] bg-[#FAFBFD] hover:border-[#0F5C4E]/40 hover:bg-[#EAF3F1]/50 text-left transition-colors cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <Icon className="w-4 h-4 text-[#0F5C4E] shrink-0" strokeWidth={1.75} />
+                        <span className="text-[12px] font-medium text-[#0F172A] truncate">
+                          {item.label}
+                        </span>
+                      </span>
+                      {item.count !== null && (
+                        <span className="text-[11px] font-mono tabular-nums text-[#64748B] shrink-0">
+                          {item.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        )}
+      </div>
+      )}
+
       {/* Live Inspection Queue Tiles */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-2.5">
         {queueTiles.map((tile) => {
@@ -964,7 +1743,10 @@ export function DigimonAppView({
           );
         })}
       </div>
+      </div>
 
+      {/* Filter Toolbar + Queue Lists (Desktop always visible; Mobile shown only for clusters view) */}
+      <div className={mobileDetailOpen && activeQueue === 'clusters' && !mobileSelectedAssignmentId ? 'px-4 lg:px-0 pb-6 lg:pb-0 space-y-4 lg:space-y-6' : 'hidden lg:block space-y-6'}>
       {/* Filter Toolbar */}
       <div className="bg-white border border-[#E2E6EC] rounded-lg p-3.5 flex flex-col lg:flex-row gap-2.5 items-stretch lg:items-center">
         <div className="relative flex-1 min-w-[200px]">
@@ -1159,21 +1941,35 @@ export function DigimonAppView({
                         {cluSchools.length === 0 ? (
                           <div className="text-[12px] text-[#94A3B8]">No linked schools</div>
                         ) : (
-                          cluSchools.slice(0, 5).map((s) => (
-                            <button
-                              key={s.id}
-                              type="button"
-                              onClick={() => onOpenSchool(s.id)}
-                              className="w-full text-left flex items-center justify-between gap-2 text-[12px] hover:text-[#0F5C4E] cursor-pointer py-0.5"
-                            >
-                              <span className="truncate font-medium text-[#334155] hover:text-[#0F5C4E]">
-                                {s.name}
-                              </span>
-                              <span className="font-mono text-[11px] text-[#64748B] shrink-0">
-                                {s.completeCode || s.emisCode}
-                              </span>
-                            </button>
-                          ))
+                          cluSchools.slice(0, 5).map((s) =>
+                            isAdmin ? (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => onOpenSchool(s.id)}
+                                className="w-full text-left flex items-center justify-between gap-2 text-[12px] hover:text-[#0F5C4E] cursor-pointer py-0.5"
+                              >
+                                <span className="truncate font-medium text-[#334155] hover:text-[#0F5C4E]">
+                                  {s.name}
+                                </span>
+                                <span className="font-mono text-[11px] text-[#64748B] shrink-0">
+                                  {s.completeCode || s.emisCode}
+                                </span>
+                              </button>
+                            ) : (
+                              <div
+                                key={s.id}
+                                className="w-full flex items-center justify-between gap-2 text-[12px] py-0.5"
+                              >
+                                <span className="truncate font-medium text-[#334155]">
+                                  {s.name}
+                                </span>
+                                <span className="font-mono text-[11px] text-[#64748B] shrink-0">
+                                  {s.completeCode || s.emisCode}
+                                </span>
+                              </div>
+                            )
+                          )
                         )}
                         {cluSchools.length > 5 && (
                           <div className="text-[11px] text-[#64748B]">
@@ -1304,7 +2100,11 @@ export function DigimonAppView({
                           <td className="py-3 px-4">
                             <button
                               type="button"
-                              onClick={() => sch && onOpenSchool(sch.id)}
+                              onClick={() =>
+                                isAdmin
+                                  ? sch && onOpenSchool(sch.id)
+                                  : openInspectionModal(asn)
+                              }
                               className="text-left group cursor-pointer"
                             >
                               <div className="font-semibold text-[#0F172A] group-hover:text-[#0F5C4E]">
@@ -1467,7 +2267,11 @@ export function DigimonAppView({
                       <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => sch && onOpenSchool(sch.id)}
+                          onClick={() =>
+                            isAdmin
+                              ? sch && onOpenSchool(sch.id)
+                              : openInspectionModal(asn)
+                          }
                           className="text-left min-w-0 cursor-pointer"
                         >
                           <div className="text-[14px] font-bold text-[#0F172A] leading-snug">
@@ -1548,6 +2352,7 @@ export function DigimonAppView({
           )}
         </div>
       )}
+      </div>
 
       {/* CREATE / EDIT CLUSTER MODAL */}
       {clusterModalOpen && (
@@ -1726,7 +2531,7 @@ export function DigimonAppView({
                   className="w-full min-h-[38px] px-3 py-1.5 mb-2 rounded-md border border-[#CBD3DE] text-[12px] focus:outline-none focus:border-[#0F5C4E]"
                 />
                 <div className="border border-[#E2E6EC] rounded-lg max-h-52 overflow-y-auto divide-y divide-[#EEF0F4]">
-                  {filteredModalSchools.map((s) => {
+                  {filteredModalSchools.slice(0, 120).map((s) => {
                     const checked = cSchoolIds.includes(s.id);
                     return (
                       <label
@@ -1751,6 +2556,11 @@ export function DigimonAppView({
                       </label>
                     );
                   })}
+                  {filteredModalSchools.length > 120 && (
+                    <div className="px-3 py-2 text-[11px] text-[#64748B] bg-[#FAFBFD] text-center">
+                      Showing first 120 of {filteredModalSchools.length} matching schools. Type a name, EMIS code, or tehsil above to narrow down.
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1862,22 +2672,34 @@ export function DigimonAppView({
                   </select>
                 </div>
               ) : (
-                <div>
-                  <label className="block text-[12px] font-semibold text-[#334155] mb-1">
-                    School *
+                <div className="space-y-2">
+                  <label className="block text-[12px] font-semibold text-[#334155]">
+                    School * ({filteredAssignSchools.length} matching)
                   </label>
+                  <input
+                    type="text"
+                    value={aSchoolSearch}
+                    onChange={(e) => setASchoolSearch(e.target.value)}
+                    placeholder="Filter by school name, EMIS code, or tehsil..."
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-md border border-[#CBD3DE] text-[12px] focus:outline-none focus:border-[#0F5C4E]"
+                  />
                   <select
                     value={aSchoolId}
                     onChange={(e) => setASchoolId(e.target.value)}
                     className="w-full min-h-[42px] px-3 py-2 rounded-md border border-[#CBD3DE] text-[13px] bg-white focus:outline-none focus:border-[#0F5C4E]"
                   >
                     <option value="">Select School</option>
-                    {schools.map((s) => (
+                    {filteredAssignSchools.slice(0, 100).map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.completeCode || s.emisCode} — {s.name} ({s.district})
+                        {s.completeCode || s.emisCode} — {s.name} ({s.tehsil || s.district})
                       </option>
                     ))}
                   </select>
+                  {filteredAssignSchools.length > 100 && (
+                    <div className="text-[11px] text-[#64748B]">
+                      Showing first 100 of {filteredAssignSchools.length} matches. Search above to narrow the list.
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2026,7 +2848,7 @@ export function DigimonAppView({
                     <strong>Submitted Inspection:</strong> Recorded and synced with Monitor Visits
                     and Admin Evaluation Reports.
                   </span>
-                  {activeSch && (
+                  {isAdmin && activeSch && (
                     <button
                       type="button"
                       onClick={() => {

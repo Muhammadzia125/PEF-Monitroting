@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download, ExternalLink, MapPin, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import {
   getDistrictsForProvince,
@@ -58,6 +58,8 @@ export function SchoolsView({
   const [levelFilter, setLevelFilter] = useState<'All' | SchoolLevel>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | EvaluationStatus>('All');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 50;
 
   const provinceOptions = useMemo(() => getProvincesFromDistricts(districts), [districts]);
   const districtOptions = useMemo(
@@ -114,6 +116,17 @@ export function SchoolsView({
       );
     });
   }, [schools, search, provinceFilter, districtFilter, tehsilFilter, categoryFilter, phaseFilter, levelFilter, statusFilter]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, provinceFilter, districtFilter, tehsilFilter, categoryFilter, phaseFilter, levelFilter, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedSchools = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage]
+  );
 
   const handleExportCsv = () => {
     if (!isAdmin) return;
@@ -311,7 +324,7 @@ export function SchoolsView({
                   </td>
                 </tr>
               ) : (
-                filtered.map((s) => {
+                pagedSchools.map((s) => {
                   const isConfirming = pendingDeleteId === s.id;
                   const infScore = computeInfrastructureScore(s.infrastructure);
                   return (
@@ -415,6 +428,35 @@ export function SchoolsView({
             </tbody>
           </table>
         </div>
+        {filtered.length > PAGE_SIZE && (
+          <div className="px-5 py-3 border-t border-[#E2E6EC] bg-[#FAFBFD] flex flex-wrap items-center justify-between gap-3 text-[13px]">
+            <span className="text-[#4E5B6B] font-mono tabular-nums">
+              Showing {(safePage - 1) * PAGE_SIZE + 1}–
+              {Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length} schools
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="min-h-[34px] px-3 py-1 rounded border border-[#CBD3DE] bg-white text-[#334155] font-medium hover:bg-[#F6F7F9] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Previous
+              </button>
+              <span className="font-mono tabular-nums text-[#0F172A] px-1">
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="min-h-[34px] px-3 py-1 rounded border border-[#CBD3DE] bg-white text-[#334155] font-medium hover:bg-[#F6F7F9] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

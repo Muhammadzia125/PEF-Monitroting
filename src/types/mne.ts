@@ -363,6 +363,7 @@ export type AppView =
   | 'students'
   | 'staff'
   | 'reports'
+  | 'corrections'
   | 'districts'
   | 'locations'
   | 'accounts';
@@ -412,6 +413,16 @@ export interface InspectionAssignment {
   approvedCount?: number;
   maintenanceCount?: number;
   rejectedCount?: number;
+  correctionRequested?: boolean;
+  correctionReason?: string;
+  correctionRequestedAt?: string;
+  correctionRequestedBy?: string;
+  correctionStatus?: 'Pending' | 'Accepted' | 'Rejected';
+  correctionDecidedAt?: string;
+  correctionDecidedBy?: string;
+  correctionDecisionNote?: string;
+  schoolStatusDuringMonitoring?: 'Open' | 'Closed';
+  addressVerification?: 'Correct' | 'Incorrect';
   createdAt: string;
   updatedAt: string;
 }

@@ -212,14 +212,14 @@ export function EvaluationReportsView({
           <div className="flex items-center gap-3 mb-2 mt-2">
             <BrandEmblems size="md" />
             <div className="text-[11px] font-semibold uppercase tracking-wide text-[#0F5C4E]">
-              Punjab Education Foundation (PEF) · DigimonPEF
+              Punjab Education Foundation (PEF) · Monitoring PEF
             </div>
           </div>
           <h1 className="text-[26px] font-semibold tracking-tight text-[#0F172A]">
             PEF Evaluation Reports
           </h1>
           <p className="mt-1 text-[14px] text-[#4E5B6B]">
-            Generate official Monitoring PEF (DigimonPEF) evaluation reports by Province, District, Tehsil, Program, or individual school. Restricted to Admin accounts only.
+            Generate official Monitoring PEF evaluation reports by Province, District, Tehsil, Program, or individual school. Restricted to Admin accounts only.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">

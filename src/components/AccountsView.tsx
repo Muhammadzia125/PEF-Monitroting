@@ -102,6 +102,8 @@ export function AccountsView({
   const [tab, setTab] = useState<'monitors' | 'schools' | 'admins'>('monitors');
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'All' | SchoolCategory>('All');
+  const [schoolPage, setSchoolPage] = useState(1);
+  const SCHOOL_PAGE_SIZE = 50;
   const [pendingDeleteAdminId, setPendingDeleteAdminId] = useState<string | null>(null);
   const [pendingDeleteSchoolId, setPendingDeleteSchoolId] = useState<string | null>(null);
 
@@ -596,6 +598,17 @@ export function AccountsView({
       );
     });
   }, [schools, search, categoryFilter]);
+
+  const schoolTotalPages = Math.max(1, Math.ceil(filteredSchools.length / SCHOOL_PAGE_SIZE));
+  const safeSchoolPage = Math.min(schoolPage, schoolTotalPages);
+  const pagedSchools = useMemo(
+    () =>
+      filteredSchools.slice(
+        (safeSchoolPage - 1) * SCHOOL_PAGE_SIZE,
+        safeSchoolPage * SCHOOL_PAGE_SIZE
+      ),
+    [filteredSchools, safeSchoolPage]
+  );
 
   const uniquenessAudit = useMemo(() => {
     const emailOwners = new Map<string, number>();
@@ -1098,7 +1111,7 @@ export function AccountsView({
                 No schools match your search.
               </div>
             ) : (
-              filteredSchools.map((s) => {
+              pagedSchools.map((s) => {
                 const isConfirming = pendingDeleteSchoolId === s.id;
                 const recovery = getRecoverySummary({
                   email: s.principalEmail,
@@ -1222,7 +1235,7 @@ export function AccountsView({
                       </td>
                     </tr>
                   ) : (
-                    filteredSchools.map((s) => {
+                    pagedSchools.map((s) => {
                       const isConfirming = pendingDeleteSchoolId === s.id;
                       const recovery = getRecoverySummary({
                         email: s.principalEmail,
@@ -1343,6 +1356,37 @@ export function AccountsView({
               </table>
             </div>
           </div>
+
+          {filteredSchools.length > SCHOOL_PAGE_SIZE && (
+            <div className="bg-white border border-[#E2E6EC] rounded-lg px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px]">
+              <span className="text-[#4E5B6B] font-mono tabular-nums">
+                Showing {(safeSchoolPage - 1) * SCHOOL_PAGE_SIZE + 1}–
+                {Math.min(safeSchoolPage * SCHOOL_PAGE_SIZE, filteredSchools.length)} of{' '}
+                {filteredSchools.length} schools
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safeSchoolPage <= 1}
+                  onClick={() => setSchoolPage((p) => Math.max(1, p - 1))}
+                  className="min-h-[34px] px-3 py-1 rounded border border-[#CBD3DE] bg-white text-[#334155] font-medium hover:bg-[#F6F7F9] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Previous
+                </button>
+                <span className="font-mono tabular-nums text-[#0F172A] px-1">
+                  Page {safeSchoolPage} / {schoolTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeSchoolPage >= schoolTotalPages}
+                  onClick={() => setSchoolPage((p) => Math.min(schoolTotalPages, p + 1))}
+                  className="min-h-[34px] px-3 py-1 rounded border border-[#CBD3DE] bg-white text-[#334155] font-medium hover:bg-[#F6F7F9] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
